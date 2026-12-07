@@ -1,0 +1,97 @@
+'use client';
+import { useMemo, useState, useTransition } from 'react';
+import { useRouter } from 'next/navigation';
+import { approveAction, sendAction, skipDraftAction } from '@/app/actions';
+import { inr } from '@/lib/money';
+import type { Line } from '@/lib/billing';
+
+type Row = {
+  id: string; number: string | null; status: 'draft' | 'approved' | 'sent' | 'cancelled'; name: string; short: string | null;
+  tax_type: 'intra' | 'inter'; taxable: number; total: number; flags: { level: 'warn' | 'info'; text: string }[];
+  email_to: string[]; tds: boolean; lines: Line[]; run: boolean; revised: boolean;
+};
+
+export default function RunBoard({ rows, canWrite, canSend }: { rows: Row[]; canWrite: boolean; canSend: boolean }) {
+  const router = useRouter();
+  const [sel, setSel] = useState<Set<string>>(new Set());
+  const [busy, start] = useTransition();
+  const [log, setLog] = useState<{ ok: boolean; text: string }[]>([]);
+  const [filter, setFilter] = useState<'all' | 'draft' | 'approved' | 'sent' | 'warn'>('all');
+
+  const drafts = rows.filter(r => r.status === 'draft');
+  const approved = rows.filter(r => r.status === 'approved');
+  const shown = useMemo(() => rows.filter(r => filter === 'all' ? true : filter === 'warn' ? r.flags.some(f => f.level === 'warn') && r.status === 'draft' : r.status === filter), [rows, filter]);
+  const sum = (l: Row[]) => l.filter(r => r.status !== 'cancelled').reduce((s, r) => s + r.total, 0);
+  const toggle = (id: string) => setSel(s => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const say = (ok: boolean, text: string) => setLog(l => [{ ok, text }, ...l].slice(0, 40));
+
+  const approveSel = () => start(async () => {
+    const r = await approveAction([...sel]);
+    say(r.ok, r.ok ? r.msg! : r.error);
+    if (r.ok) setSel(new Set());
+    router.refresh();
+  });
+
+  const sendAll = () => start(async () => {
+    if (!confirm(`Email ${approved.length} invoice(s) now from the accounts mailbox?`)) return;
+    for (const r of approved) {
+      const res = await sendAction(r.id);
+      say(res.ok, res.ok ? res.msg! : `${r.number} (${r.name}): ${res.error}`);
+      if (!res.ok && /not connected|access/.test(res.error)) break;
+    }
+    router.refresh();
+  });
+
+  return (
+    <>
+      <div className="grid">
+        <div className="card stat"><div className="k">Drafts to check</div><div className="v">{drafts.length}</div><div className="small muted">₹{inr(sum(drafts))}</div></div>
+        <div className="card stat"><div className="k">Approved, ready to send</div><div className="v">{approved.length}</div><div className="small muted">₹{inr(sum(approved))}</div></div>
+        <div className="card stat"><div className="k">Sent</div><div className="v">{rows.filter(r => r.status === 'sent').length}</div><div className="small muted">₹{inr(sum(rows.filter(r => r.status === 'sent')))}</div></div>
+        <div className="card stat"><div className="k">Need a look</div><div className="v">{drafts.filter(r => r.flags.some(f => f.level === 'warn')).length}</div><div className="small muted">drafts with a warning</div></div>
+      </div>
+
+      {canWrite && (
+        <div className="card row">
+          <button className="btn" disabled={busy || !drafts.length} onClick={() => setSel(new Set(drafts.filter(d => !d.flags.some(f => f.level === 'warn')).map(d => d.id)))}>Tick all without warnings</button>
+          <button className="btn" disabled={busy || !drafts.length} onClick={() => setSel(new Set(drafts.map(d => d.id)))}>Tick all drafts</button>
+          <button className="btn" disabled={busy || !sel.size} onClick={() => setSel(new Set())}>Clear</button>
+          <button className="btn primary" disabled={busy || !sel.size} onClick={approveSel}>Approve {sel.size || ''} ticked</button>
+          <div className="spacer" />
+          <button className="btn gold" disabled={busy || !approved.length || !canSend} onClick={sendAll}>{busy ? 'Working…' : `Send ${approved.length} approved`}</button>
+        </div>
+      )}
+      {log.length > 0 && <div className="card small">{log.map((l, i) => <div key={i} className={l.ok ? '' : 'err'} style={l.ok ? { color: 'var(--ok)' } : { margin: '4px 0', padding: '4px 8px' }}>{l.ok ? '✓ ' : ''}{l.text}</div>)}</div>}
+
+      <div className="row" style={{ margin: '6px 0 10px' }}>
+        {(['all', 'warn', 'draft', 'approved', 'sent'] as const).map(f => <button key={f} className={`btn sm ${filter === f ? 'primary' : ''}`} onClick={() => setFilter(f)}>{{ all: 'All', warn: 'Needs a look', draft: 'Drafts', approved: 'Approved', sent: 'Sent' }[f]}</button>)}
+      </div>
+
+      <table className="t">
+        <thead><tr><th style={{ width: 28 }}></th><th>Invoice</th><th>Member</th><th>What's billed</th><th className="n">Taxable</th><th className="n">Total</th><th>Check</th><th></th></tr></thead>
+        <tbody>
+          {shown.map(r => (
+            <tr key={r.id} style={r.status === 'cancelled' ? { opacity: .5 } : undefined}>
+              <td>{r.status === 'draft' && canWrite && <input type="checkbox" checked={sel.has(r.id)} onChange={() => toggle(r.id)} />}</td>
+              <td><span className={`pill ${r.status}`}>{r.revised ? 'revised' : r.status}</span><div className="mono small">{r.number || ''}</div></td>
+              <td><b>{r.short || r.name}</b>{r.short && <div className="small muted">{r.name}</div>}<div className="small muted">{r.email_to.join(', ') || <span style={{ color: 'var(--bad)' }}>no email</span>}</div></td>
+              <td className="small">{r.lines.map(l => <div key={l.sl}>{l.rate != null ? `${inr(l.rate)} × ${l.qty}` : ''} <span className="muted">{l.description.replace(/^Antispot Coworking Membership - /, '').slice(0, 70)}</span></div>)}
+                <div className="muted">{r.tax_type === 'intra' ? 'CGST + SGST' : 'IGST'}{r.tds ? ' · deducts TDS' : ''}{!r.run ? ' · one-off' : ''}</div></td>
+              <td className="n">{inr(r.taxable)}</td>
+              <td className="n"><b>{inr(r.total)}</b></td>
+              <td style={{ maxWidth: 260 }}>{r.flags.map((f, i) => <span key={i} className={`flag ${f.level}`}>{f.text}</span>)}</td>
+              <td className="row" style={{ flexWrap: 'nowrap' }}>
+                <a className="btn sm" href={`/invoices/${r.id}`}>{r.status === 'draft' ? 'Check / edit' : 'Open'}</a>
+                {r.status === 'draft' && canWrite && <button className="btn sm danger" disabled={busy} onClick={() => start(async () => {
+                  if (!confirm(`Leave ${r.short || r.name} out of this month?`)) return;
+                  const x = await skipDraftAction(r.id); say(x.ok, x.ok ? `${r.short || r.name}: ${x.msg}` : x.error); router.refresh();
+                })}>Skip</button>}
+              </td>
+            </tr>
+          ))}
+          {!shown.length && <tr><td colSpan={8} className="muted">Nothing here.</td></tr>}
+        </tbody>
+      </table>
+    </>
+  );
+}

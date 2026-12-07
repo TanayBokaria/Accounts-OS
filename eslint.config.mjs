@@ -11,6 +11,8 @@ const compat = new FlatCompat({
 
 const eslintConfig = [
   ...compat.extends("next/core-web-vitals", "next/typescript"),
+  // Plain links are deliberate: every page is server-rendered fresh from the database.
+  { rules: { "@next/next/no-html-link-for-pages": "off", "react/no-unescaped-entities": "off" } },
 ];
 
 export default eslintConfig;

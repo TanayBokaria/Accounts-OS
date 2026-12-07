@@ -1,0 +1,34 @@
+import { requireUser } from '@/lib/auth';
+import { db, must } from '@/lib/db';
+import { getEntity } from '@/lib/invoices';
+import Users from './users';
+
+export const dynamic = 'force-dynamic';
+
+export default async function Settings({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string }> }) {
+  const u = await requireUser();
+  const sp = await searchParams;
+  const entity = await getEntity();
+  const conn = must(await db().from('acc_mail_connections').select('email,connected_by,connected_at').eq('email', entity.sender_email || '').maybeSingle(), 'mail') as { email: string; connected_by: string; connected_at: string } | null;
+  const users = must(await db().from('acc_app_users').select('email,name,role').order('role'), 'users') as { email: string; name: string | null; role: string }[];
+  return (
+    <>
+      <h1>Settings</h1>
+      {sp.ok && <div className="ok">{entity.sender_email} is connected. Invoices will go out from it.</div>}
+      {sp.error && <div className="err">{sp.error}</div>}
+      <div className="card">
+        <h2 style={{ marginTop: 0 }}>Sending mailbox</h2>
+        <p>Invoices are emailed from <b>{entity.sender_email}</b>, with {entity.always_cc.join(', ')} always copied. They appear in that mailbox&apos;s Sent folder, exactly as when Dinesh sends them.</p>
+        {conn ? <p className="small">Connected by {conn.connected_by} on {new Date(conn.connected_at).toLocaleDateString('en-IN')}. </p> : <p className="err">Not connected yet.</p>}
+        {u.role !== 'viewer' && <a className="btn primary" href={`/api/auth/login?kind=gmail&hint=${encodeURIComponent(entity.sender_email || '')}`}>{conn ? 'Reconnect' : 'Connect'} {entity.sender_email}</a>}
+        <p className="small muted" style={{ marginTop: 8 }}>Google will ask you to sign in as {entity.sender_email} and allow &quot;Send email on your behalf&quot;. The app can only send — it cannot read the mailbox.</p>
+      </div>
+      <div className="card">
+        <h2 style={{ marginTop: 0 }}>Company details on invoices</h2>
+        <div className="small">{entity.name} · {entity.address}<br />GSTIN {entity.gstin} · FSSAI {entity.fssai} · {entity.phone}<br />{entity.bank_name} {entity.bank_account} · IFSC {entity.bank_ifsc} · GPay {entity.gpay}<br />Signed for by {entity.signatory} · SAC {entity.sac} · title &quot;{entity.invoice_title}&quot; · place of supply {entity.show_place_of_supply ? 'shown' : 'hidden'}</div>
+        <p className="small muted">To change these, ask Tanay (they are on every invoice).</p>
+      </div>
+      <Users users={users} isAdmin={u.role === 'admin'} />
+    </>
+  );
+}

@@ -1,0 +1,16 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { COOKIE, verify } from './lib/session';
+
+const OPEN = ['/login', '/api/auth/', '/api/cron/', '/_next/', '/favicon'];
+
+export async function middleware(req: NextRequest) {
+  const p = req.nextUrl.pathname;
+  if (OPEN.some(o => p.startsWith(o))) return NextResponse.next();
+  const s = await verify(req.cookies.get(COOKIE)?.value);
+  if (s) return NextResponse.next();
+  if (p.startsWith('/api/')) return NextResponse.json({ error: 'Sign in first' }, { status: 401 });
+  const url = req.nextUrl.clone(); url.pathname = '/login'; url.search = '';
+  return NextResponse.redirect(url);
+}
+
+export const config = { matcher: ['/((?!_next/static|_next/image|favicon.ico).*)'] };

@@ -1,0 +1,167 @@
+'use server';
+import { revalidatePath } from 'next/cache';
+import { redirect } from 'next/navigation';
+import { requireUser } from '@/lib/auth';
+import { audit, db, must } from '@/lib/db';
+import * as inv from '@/lib/invoices';
+import type { Line } from '@/lib/billing';
+import { firstOfMonth, gstinValid, stateFromGstin } from '@/lib/money';
+
+export type Result = { ok: true; msg?: string } | { ok: false; error: string };
+const wrap = async (fn: () => Promise<string | void>): Promise<Result> => {
+  try { const msg = await fn(); revalidatePath('/', 'layout'); return { ok: true, msg: msg || undefined }; }
+  catch (e) { if ((e as { digest?: string }).digest?.startsWith('NEXT_REDIRECT')) throw e; return { ok: false, error: (e as Error).message }; }
+};
+
+export async function prepareRunAction(period: string, invoiceDate: string): Promise<Result> {
+  const u = await requireUser(true);
+  return wrap(async () => { const r = await inv.prepareRun(period, u.email, invoiceDate || undefined); return `${r.created} drafts made${r.skipped ? `, ${r.skipped} already there or not billable` : ''}`; });
+}
+
+export async function approveAction(ids: string[]): Promise<Result> {
+  const u = await requireUser(true);
+  return wrap(async () => `${await inv.approve(ids, u.email)} approved and numbered`);
+}
+
+export async function sendAction(id: string): Promise<Result> {
+  const u = await requireUser(true);
+  return wrap(async () => { const r = await inv.sendInvoice(id, u.email); return `${r.number} sent`; });
+}
+
+export async function editLinesAction(id: string, lines: Line[], o: { saveRate: boolean; date?: string; emailTo?: string; emailCc?: string }): Promise<Result> {
+  const u = await requireUser(true);
+  const split = (s?: string) => s === undefined ? undefined : s.split(/[,;\s]+/).map(x => x.trim()).filter(Boolean);
+  return wrap(async () => {
+    const i = await inv.getInvoice(id);
+    await inv.editLines(id, lines, u.email, { saveAsRateFrom: o.saveRate ? firstOfMonth(i.invoice_date) : undefined, date: o.date, emailTo: split(o.emailTo), emailCc: split(o.emailCc) });
+    return 'Saved';
+  });
+}
+
+export async function rebuildAction(id: string): Promise<Result> {
+  const u = await requireUser(true);
+  return wrap(async () => { await inv.rebuildDraft(id, u.email); return 'Rebuilt from the member record'; });
+}
+
+export async function skipDraftAction(id: string): Promise<Result> {
+  const u = await requireUser(true);
+  return wrap(async () => { await inv.deleteDraft(id, u.email); return 'Removed from this month'; });
+}
+
+export async function reviseAction(id: string, lines: Line[], reason: string): Promise<Result> {
+  const u = await requireUser(true);
+  return wrap(async () => { await inv.reviseSent(id, lines, reason, u.email); return 'Revised — now send it again (it goes as a reply in the same email thread)'; });
+}
+
+export async function cancelAction(id: string, reason: string): Promise<Result> {
+  const u = await requireUser(true);
+  return wrap(async () => { await inv.cancelInvoice(id, reason, u.email); return 'Cancelled'; });
+}
+
+export async function creditNoteAction(id: string, taxable: number, reason: string, send: boolean): Promise<Result> {
+  const u = await requireUser(true);
+  return wrap(async () => `Credit note ${await inv.createCreditNote(id, taxable, reason, u.email, send)} made${send ? ' and sent' : ''}`);
+}
+
+export async function paymentAction(id: string, amount: number, tds: number, paidOn: string, ref: string): Promise<Result> {
+  const u = await requireUser(true);
+  return wrap(async () => { await inv.recordPayment(id, amount, tds, paidOn, ref, u.email); return 'Payment recorded'; });
+}
+
+export async function oneOffAction(memberId: string, date: string, lines: Line[]): Promise<Result> {
+  const u = await requireUser(true);
+  let id = '';
+  const r = await wrap(async () => { id = await inv.createOneOff(memberId, date, lines, u.email); });
+  if (r.ok) redirect(`/invoices/${id}`);
+  return r;
+}
+
+// ---------- Members ----------
+export type MemberInput = {
+  id?: string; name: string; short_name: string; address: string; gstin: string; state_code: string; emails_to: string; emails_cc: string;
+  contact: string; deducts_tds: boolean; bank_names: string; billing_cycle: 'calendar' | 'anniversary'; anchor_day: string;
+  status: 'active' | 'paused' | 'left'; start_date: string; end_date: string; notes: string;
+};
+
+export async function saveMemberAction(m: MemberInput): Promise<Result> {
+  const u = await requireUser(true);
+  let newId = '';
+  const r = await wrap(async () => {
+    const gstin = m.gstin.trim().toUpperCase().replace(/^URP$/, '') || null;
+    if (gstin && !gstinValid(gstin)) throw new Error(`GSTIN ${gstin} is not valid (check digit fails) — please re-check it`);
+    const state = (stateFromGstin(gstin) || m.state_code || '').padStart(2, '0');
+    if (!/^\d{2}$/.test(state)) throw new Error('Choose the state (place of supply)');
+    const list = (s: string) => s.split(/[,;\s]+/).map(x => x.trim()).filter(Boolean);
+    const bad = [...list(m.emails_to), ...list(m.emails_cc)].find(e => !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e));
+    if (bad) throw new Error(`"${bad}" is not an email address`);
+    if (!m.name.trim()) throw new Error('Name is required');
+    const ent = await inv.getEntity();
+    const row = {
+      entity_id: ent.id, name: m.name.trim(), short_name: m.short_name.trim() || null,
+      address_lines: m.address.split('\n').map(s => s.trim()).filter(Boolean), gstin, state_code: state,
+      emails_to: list(m.emails_to), emails_cc: list(m.emails_cc), contact: m.contact.trim() || null, deducts_tds: m.deducts_tds,
+      bank_names: m.bank_names.split('\n').map(s => s.trim()).filter(Boolean), billing_cycle: m.billing_cycle,
+      anchor_day: m.billing_cycle === 'anniversary' ? Number(m.anchor_day) || null : null, status: m.status,
+      start_date: m.start_date || null, end_date: m.end_date || null, notes: m.notes.trim() || null, updated_at: new Date().toISOString(),
+    };
+    if (m.id) {
+      const before = must(await db().from('acc_members').select('*').eq('id', m.id).single(), 'member');
+      must(await db().from('acc_members').update(row).eq('id', m.id), 'update member');
+      await audit(u.email, 'member.update', 'member', m.id, { before, after: row });
+      return 'Saved';
+    }
+    const c = must(await db().from('acc_members').insert(row).select('id').single(), 'create member') as { id: string };
+    newId = c.id;
+    await audit(u.email, 'member.create', 'member', c.id, row);
+  });
+  if (r.ok && newId) redirect(`/members/${newId}?new=1`);
+  return r;
+}
+
+export async function addRateAction(memberId: string, x: { description: string; rate: number; qty: number; from: string; to: string; source: string; replace: boolean }): Promise<Result> {
+  const u = await requireUser(true);
+  return wrap(async () => {
+    if (!x.description.trim()) throw new Error('Description is required');
+    if (!(x.rate >= 0) || !(x.qty > 0)) throw new Error('Enter rate and quantity');
+    if (!x.from) throw new Error('Choose the date it starts');
+    if (x.replace) {
+      // Close every running line the day before, so the new rate replaces them from this date.
+      const running = must(await db().from('acc_billing_items').select('id,effective_from').eq('member_id', memberId).or(`effective_to.is.null,effective_to.gte.${x.from}`), 'items') as { id: string; effective_from: string }[];
+      for (const it of running) {
+        if (it.effective_from >= x.from) throw new Error('There is already a line starting on or after that date — end or delete it first');
+        must(await db().from('acc_billing_items').update({ effective_to: new Date(Date.parse(x.from) - 864e5).toISOString().slice(0, 10) }).eq('id', it.id), 'close');
+      }
+    }
+    const max = must(await db().from('acc_billing_items').select('sort').eq('member_id', memberId).order('sort', { ascending: false }).limit(1), 'sort') as { sort: number }[];
+    const desc = x.description.includes('{period}') ? x.description : x.description.trim() + ' for the month of {period}';
+    must(await db().from('acc_billing_items').insert({ member_id: memberId, description: desc, rate: x.rate, qty: x.qty, effective_from: x.from, effective_to: x.to || null, sort: x.replace ? 1 : (max[0]?.sort || 0) + 1, source: x.source || null, created_by: u.email }), 'add item');
+    await audit(u.email, 'member.rate_change', 'member', memberId, x);
+    return 'Billing line saved';
+  });
+}
+
+export async function endRateAction(itemId: string, to: string): Promise<Result> {
+  const u = await requireUser(true);
+  return wrap(async () => {
+    const it = must(await db().from('acc_billing_items').select('*').eq('id', itemId).single(), 'item') as { member_id: string; effective_from: string };
+    if (to < it.effective_from) {
+      must(await db().from('acc_billing_items').delete().eq('id', itemId), 'delete item');
+      await audit(u.email, 'member.rate_delete', 'member', it.member_id, { itemId });
+      return 'Line deleted';
+    }
+    must(await db().from('acc_billing_items').update({ effective_to: to }).eq('id', itemId), 'end item');
+    await audit(u.email, 'member.rate_end', 'member', it.member_id, { itemId, to });
+    return 'Line ended';
+  });
+}
+
+export async function addUserAction(email: string, name: string, role: string): Promise<Result> {
+  const u = await requireUser(true);
+  return wrap(async () => {
+    if (u.role !== 'admin') throw new Error('Only an admin can add people');
+    if (!['admin', 'accountant', 'viewer'].includes(role)) throw new Error('Pick a role');
+    must(await db().from('acc_app_users').upsert({ email: email.trim().toLowerCase(), name: name.trim() || null, role }), 'user');
+    await audit(u.email, 'user.add', 'user', email, { role });
+    return 'Saved';
+  });
+}

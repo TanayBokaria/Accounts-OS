@@ -1,95 +1,58 @@
-import Image from "next/image";
-import styles from "./page.module.css";
+import { requireUser } from '@/lib/auth';
+import { db, must } from '@/lib/db';
+import { addDays, firstOfMonth, inr, monthEnd, monthLabel, todayIST } from '@/lib/money';
+import { getEntity, paymentState, Invoice } from '@/lib/invoices';
+import PrepareRun from './prepare-run';
 
-export default function Home() {
+export const dynamic = 'force-dynamic';
+
+export default async function Home() {
+  await requireUser();
+  const entity = await getEntity();
+  const today = todayIST();
+  const thisMonth = firstOfMonth(today);
+  const nextMonth = addDays(monthEnd(today), 1);
+  const billMonth = Number(today.slice(8)) >= 20 ? nextMonth : thisMonth;
+
+  const runs = must(await db().from('acc_invoice_runs').select('id,period').eq('entity_id', entity.id).in('period', [thisMonth, nextMonth]), 'runs') as { id: string; period: string }[];
+  const invs = must(await db().from('acc_invoices').select('id,status,total,paid_amount,invoice_date,run_id').eq('entity_id', entity.id).gte('invoice_date', thisMonth).lte('invoice_date', monthEnd(nextMonth)), 'invoices') as Invoice[];
+
+  const stats = (period: string) => {
+    const list = invs.filter(i => firstOfMonth(i.invoice_date) === period).map(i => ({ ...i, total: Number(i.total), paid_amount: Number(i.paid_amount) }));
+    const live = list.filter(i => i.status !== 'cancelled');
+    const sent = live.filter(i => i.status === 'sent');
+    return {
+      drafts: live.filter(i => i.status === 'draft').length, approved: live.filter(i => i.status === 'approved').length, sent: sent.length,
+      billed: sent.reduce((s, i) => s + i.total, 0), received: sent.reduce((s, i) => s + Math.min(i.paid_amount, i.total), 0),
+      unpaid: sent.filter(i => paymentState(i) !== 'paid').length, run: runs.find(r => r.period === period),
+    };
+  };
+
   return (
-    <div className={styles.page}>
-      <main className={styles.main}>
-        <Image
-          className={styles.logo}
-          src="/next.svg"
-          alt="Next.js logo"
-          width={180}
-          height={38}
-          priority
-        />
-        <ol>
-          <li>
-            Get started by editing <code>src/app/page.tsx</code>.
-          </li>
-          <li>Save and see your changes instantly.</li>
-        </ol>
-
-        <div className={styles.ctas}>
-          <a
-            className={styles.primary}
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className={styles.logo}
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={20}
-              height={20}
-            />
-            Deploy now
-          </a>
-          <a
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-            className={styles.secondary}
-          >
-            Read our docs
-          </a>
-        </div>
-      </main>
-      <footer className={styles.footer}>
-        <a
-          href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/file.svg"
-            alt="File icon"
-            width={16}
-            height={16}
-          />
-          Learn
-        </a>
-        <a
-          href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/window.svg"
-            alt="Window icon"
-            width={16}
-            height={16}
-          />
-          Examples
-        </a>
-        <a
-          href="https://nextjs.org?utm_source=create-next-app&utm_medium=appdir-template&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/globe.svg"
-            alt="Globe icon"
-            width={16}
-            height={16}
-          />
-          Go to nextjs.org →
-        </a>
-      </footer>
-    </div>
+    <>
+      <h1>This month</h1>
+      <p className="sub">{entity.name} · invoices go out from {entity.sender_email}</p>
+      {[thisMonth, nextMonth].map(p => {
+        const s = stats(p);
+        if (!s.run && p !== billMonth && !s.sent) return null;
+        return (
+          <div className="card" key={p}>
+            <div className="row"><h2 style={{ margin: 0 }}>{monthLabel(p)}</h2><div className="spacer" />
+              {s.run && <a className="btn primary" href={`/runs/${p}`}>Open {monthLabel(p)} invoices →</a>}
+            </div>
+            <div className="grid" style={{ marginTop: 12 }}>
+              <div className="stat"><div className="k">Waiting for approval</div><div className="v">{s.drafts}</div></div>
+              <div className="stat"><div className="k">Approved, not sent</div><div className="v">{s.approved}</div></div>
+              <div className="stat"><div className="k">Sent</div><div className="v">{s.sent}</div></div>
+              <div className="stat"><div className="k">Billed (incl. GST)</div><div className="v">₹{inr(s.billed)}</div></div>
+              <div className="stat"><div className="k">Received so far</div><div className="v">₹{inr(s.received)}</div></div>
+              <div className="stat"><div className="k">Still due</div><div className="v">₹{inr(s.billed - s.received)} <span className="small muted">({s.unpaid})</span></div></div>
+            </div>
+            {!s.run && p === billMonth && <PrepareRun period={p} label={monthLabel(p)} />}
+          </div>
+        );
+      })}
+      <div className="row"><a className="btn" href="/invoices/new">+ One-off invoice</a><a className="btn" href="/members/new">+ New member</a></div>
+    </>
   );
 }
