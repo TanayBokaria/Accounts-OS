@@ -7,8 +7,8 @@ _Last updated: 7 Dec 2026, 19:00 IST_
 ## What this is
 Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS. It replaces Dinesh's AutoCrat mail-merge and the invoices he types by hand. Dinesh approves every invoice before it goes out (Tanay's rule).
 
-- **App:** https://accounts-os.vercel.app (Vercel project `accounts-os`, team `tanaybokaria-8545s-projects`, `prj_EodBZ93hvOPGzZWRh3ObPnvHK6uG`). Deploys on every push to `main`.
-- **Repo:** github.com/TanayBokaria/accounts-os
+- **App:** https://accounts-os-kappa.vercel.app (Vercel project `accounts-os`, team `tanaybokaria-8545s-projects`, `prj_EodBZ93hvOPGzZWRh3ObPnvHK6uG`). Deploys on every push to `main`.
+- **Repo:** github.com/TanayBokaria/Accounts-OS
 - **Data:** Supabase project `tte-tool` (`vpbaycyfeolbaerciywi`), tables `acc_*`, storage bucket `acc-invoices`.
 - **Sign in:** Google, intermode.in accounts only (OAuth client is "Internal" to the intermode.in Workspace).
   - Allowed users are in `acc_app_users`: tanay@intermode.in (admin), tanay@findthegap.in (admin, but it can't pass the Internal client), ftgaccounts@intermode.in (Dinesh, accountant).
@@ -20,7 +20,7 @@ Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS.
 | Schema (migrations 0001, 0002) | ✅ applied |
 | Seed: 34 members, 38 rate lines, Dec invoices FTG/306–339 (₹10,01,534), next no. FTG/340/26-27 | ✅ applied |
 | App build | ✅ passes (`npx next build`) |
-| GitHub repo + Vercel project + env SUPABASE_URL, SESSION_SECRET, CRON_SECRET, APP_URL | ✅ |
+| GitHub repo + Vercel project (functions in Mumbai, bom1) + env SUPABASE_URL, SESSION_SECRET, CRON_SECRET, APP_URL | ✅ |
 | `SUPABASE_SERVICE_ROLE_KEY` in Vercel | ⏳ Tanay to paste (Claude isn't allowed to copy secrets between projects) |
 | Google OAuth client (intermode.in, Internal, Gmail API on) → `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` in Vercel | ⏳ Tanay |
 | Dinesh signs in and connects ftgaccounts in Settings | ⏳ after the above |

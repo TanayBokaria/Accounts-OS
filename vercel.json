@@ -1,3 +1,11 @@
 {
-  "crons": [{ "path": "/api/cron/prepare", "schedule": "30 3 25 * *" }]
+  "crons": [
+    {
+      "path": "/api/cron/prepare",
+      "schedule": "30 3 25 * *"
+    }
+  ],
+  "regions": [
+    "bom1"
+  ]
 }
