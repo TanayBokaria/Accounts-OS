@@ -51,7 +51,9 @@ export async function prepareRun(period: string, actor: string, invoiceDate?: st
   if (!run) run = must(await db().from('acc_invoice_runs').insert({ entity_id: entity.id, period, created_by: actor }).select().single(), 'create run') as { id: string };
 
   const members = must(await db().from('acc_members').select('*').eq('entity_id', entity.id).neq('status', 'left').order('created_at'), 'members') as Member[];
-  const existing = must(await db().from('acc_invoices').select('member_id').eq('run_id', run.id).neq('status', 'cancelled'), 'existing') as { member_id: string }[];
+  // Anyone already billed for this month (in this run, or imported) is left alone — never two invoices for one month.
+  const existing = must(await db().from('acc_invoices').select('member_id').eq('entity_id', entity.id).not('run_id', 'is', null)
+    .gte('invoice_date', period).lte('invoice_date', monthEnd(period)).neq('status', 'cancelled'), 'existing') as { member_id: string }[];
   const have = new Set(existing.map(e => e.member_id));
   const items = must(await db().from('acc_billing_items').select('*').in('member_id', members.map(m => m.id)), 'items') as BillingItem[];
 

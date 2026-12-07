@@ -48,7 +48,7 @@ export default async function Home() {
               <div className="stat"><div className="k">Received so far</div><div className="v">₹{inr(s.received)}</div></div>
               <div className="stat"><div className="k">Still due</div><div className="v">₹{inr(s.billed - s.received)} <span className="small muted">({s.unpaid})</span></div></div>
             </div>
-            {!s.run && p === billMonth && <PrepareRun period={p} label={monthLabel(p)} />}
+            {!s.run && !s.sent && !s.approved && !s.drafts && p === billMonth && <PrepareRun period={p} label={monthLabel(p)} />}
           </div>
         );
       })}

@@ -2,7 +2,7 @@
 
 Keep this file current. Anyone (person or Claude session) picking up the work starts here, then reads `CLAUDE.md` for the rules.
 
-_Last updated: 7 Dec 2026, 19:00 IST_
+_Last updated: 7 Dec 2026, 19:15 IST_
 
 ## What this is
 Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS. It replaces Dinesh's AutoCrat mail-merge and the invoices he types by hand. Dinesh approves every invoice before it goes out (Tanay's rule).
@@ -21,8 +21,9 @@ Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS.
 | Seed: 34 members, 38 rate lines, Dec invoices FTG/306–339 (₹10,01,534), next no. FTG/340/26-27 | ✅ applied |
 | App build | ✅ passes (`npx next build`) |
 | GitHub repo + Vercel project (functions in Mumbai, bom1) + env SUPABASE_URL, SESSION_SECRET, CRON_SECRET, APP_URL | ✅ |
-| `SUPABASE_SERVICE_ROLE_KEY` in Vercel | ⏳ Tanay to paste (Claude isn't allowed to copy secrets between projects) |
-| Google OAuth client (intermode.in, Internal, Gmail API on) → `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` in Vercel | ⏳ Tanay |
+| `SUPABASE_SERVICE_ROLE_KEY` in Vercel | ✅ Tanay pasted |
+| Google OAuth client: GCP project `accounts-os` in intermode.in, Internal, Gmail API on, scopes openid/email/gmail.send; `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` in Vercel | ✅ Google accepts client + redirect |
+| Live smoke test (all pages, PDF, CSV) with a 10-minute viewer test session | ✅ 7 Dec |
 | Dinesh signs in and connects ftgaccounts in Settings | ⏳ after the above |
 | January dry run, sent to Tanay only, compared with Dinesh's way | ⏳ late Dec |
 | Go live: January invoices from the tool | 🎯 1 Jan 2027 |
@@ -43,3 +44,6 @@ Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS.
   - Built schema, seed, app and the PDF to match his template.
   - Found December errors: SingX at ₹8,000/seat (reissued), Outsource Pro total off by ₹1, Capestone words typo.
   - Created repo and Vercel project.
+  - Deployed. Smoke-tested all pages.
+  - Fixed: imported December invoices are now in a Dec-2026 run. The home page had offered to "prepare December" again, which would have duplicated drafts. `prepareRun` now also skips anyone already billed for the month.
+  - Payments are not linked yet, so the Dues page shows all December invoices as due.
