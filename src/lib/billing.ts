@@ -106,8 +106,12 @@ export function buildDraft(entity: Entity, m: Member, items: BillingItem[], peri
   const newRate = active.find(i => i.effective_from === firstOfMonth(period));
   if (newRate && prior) flags.push({ level: 'info', text: `New rate from this month: ${newRate.rate} × ${newRate.qty}${newRate.source ? ' — ' + newRate.source : ''}` });
 
+  // Members billed 21st-to-20th (anniversary) get an invoice dated the day their period starts.
+  const date = m.billing_cycle === 'anniversary' && invoiceDate === period ? win.from : invoiceDate;
+  if (date !== invoiceDate) flags.push({ level: 'info', text: `Billed from the ${m.anchor_day}th: dated ${dmy(date)} — send on or after that day` });
+
   return {
-    ...tax, member_id: m.id, invoice_date: invoiceDate, period_label: win.label, lines,
+    ...tax, member_id: m.id, invoice_date: date, period_label: win.label, lines,
     bill_to: { name: m.name, address_lines: m.address_lines, gstin: m.gstin, state_code: m.state_code },
     amount_words: amountInWords(tax.total),
     email_to: m.emails_to, email_cc: Array.from(new Set([...entity.always_cc, ...m.emails_cc])),
