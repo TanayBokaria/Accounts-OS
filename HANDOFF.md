@@ -1,0 +1,45 @@
+# Accounts OS — handoff
+
+Keep this file current. Anyone (person or Claude session) picking up the work starts here, then reads `CLAUDE.md` for the rules.
+
+_Last updated: 7 Dec 2026, 19:00 IST_
+
+## What this is
+Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS. It replaces Dinesh's AutoCrat mail-merge and the invoices he types by hand. Dinesh approves every invoice before it goes out (Tanay's rule).
+
+- **App:** https://accounts-os.vercel.app (Vercel project `accounts-os`, team `tanaybokaria-8545s-projects`, `prj_EodBZ93hvOPGzZWRh3ObPnvHK6uG`). Deploys on every push to `main`.
+- **Repo:** github.com/TanayBokaria/accounts-os
+- **Data:** Supabase project `tte-tool` (`vpbaycyfeolbaerciywi`), tables `acc_*`, storage bucket `acc-invoices`.
+- **Sign in:** Google, intermode.in accounts only (OAuth client is "Internal" to the intermode.in Workspace).
+  - Allowed users are in `acc_app_users`: tanay@intermode.in (admin), tanay@findthegap.in (admin, but it can't pass the Internal client), ftgaccounts@intermode.in (Dinesh, accountant).
+- **Sends from:** ftgaccounts@intermode.in, CC tanay@findthegap.in.
+
+## Status
+| Step | State |
+|---|---|
+| Schema (migrations 0001, 0002) | ✅ applied |
+| Seed: 34 members, 38 rate lines, Dec invoices FTG/306–339 (₹10,01,534), next no. FTG/340/26-27 | ✅ applied |
+| App build | ✅ passes (`npx next build`) |
+| GitHub repo + Vercel project + env SUPABASE_URL, SESSION_SECRET, CRON_SECRET, APP_URL | ✅ |
+| `SUPABASE_SERVICE_ROLE_KEY` in Vercel | ⏳ Tanay to paste (Claude isn't allowed to copy secrets between projects) |
+| Google OAuth client (intermode.in, Internal, Gmail API on) → `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` in Vercel | ⏳ Tanay |
+| Dinesh signs in and connects ftgaccounts in Settings | ⏳ after the above |
+| January dry run, sent to Tanay only, compared with Dinesh's way | ⏳ late Dec |
+| Go live: January invoices from the tool | 🎯 1 Jan 2027 |
+
+## Open questions
+- "INVOICE" vs "TAX INVOICE" title: check with the CA. It's `acc_entities.invoice_title`.
+- Is Instaspaces / Pegasus (₹7,000, FTG/339) billed every month?
+- Outsource Pro: the third seat from 22 Dec makes January two lines (2 + 1 seats). Dinesh may prefer one line of 3. Edit the member's lines.
+
+## Next pieces of work
+1. Payments: the bank-credits automation (Apps Script in tanay@findthegap.in + n8n) should also POST each matched receipt to Accounts OS. That marks invoices paid and makes the Dues page live. Then switch the "FTG coworking dues check" scheduled task (`trig_01D9mNag6sEeutfFh2kS8xT9`) to read the register.
+2. Reminder emails for unpaid invoices after N days, with Dinesh approving.
+3. More Accounts OS modules (Tuk Tuk, Old Union Farm, portfolio): add an `acc_entities` row each; the billing code is already per-entity.
+
+## Log
+- **7 Dec 2026**
+  - Studied Dinesh's setup.
+  - Built schema, seed, app and the PDF to match his template.
+  - Found December errors: SingX at ₹8,000/seat (reissued), Outsource Pro total off by ₹1, Capestone words typo.
+  - Created repo and Vercel project.

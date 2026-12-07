@@ -19,6 +19,8 @@ Bokaria Group accounts portal. First module: **Find The Gap (Antispot coworking)
 - Amount in words must match Dinesh's style ("Rupees thirty three thousand and forty only").
 - Every change goes through `src/lib/invoices.ts` or `src/app/actions.ts` and writes `acc_audit_log`.
 
+Start every session by reading `HANDOFF.md`, and update its Status and Log before you finish.
+
 ## Commands
 - `npm run dev` (needs `.env.local`, see `.env.example`)
 - `npx tsx scripts/test-lib.ts` — money/words/GSTIN/GST/proration tests + sample PDFs
