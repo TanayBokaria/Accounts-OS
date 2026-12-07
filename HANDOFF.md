@@ -46,4 +46,7 @@ Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS.
   - Created repo and Vercel project.
   - Deployed. Smoke-tested all pages.
   - Fixed: imported December invoices are now in a Dec-2026 run. The home page had offered to "prepare December" again, which would have duplicated drafts. `prepareRun` now also skips anyone already billed for the month.
-  - Payments are not linked yet, so the Dues page shows all December invoices as due.
+  - Synced December receipts (bank sheet up to 6 Dec) into `acc_payments` (source `bank_sheet`). 18 invoices are paid. 16 are due, totalling ₹3,57,844, which matches the scheduled dues check.
+  - Late-November receipts (k network, Interiorise, I SOL, Zedcon) are treated as November's, as the dues check does.
+  - Open: VEER MARITIME PVT LTD paid ₹38,880 on 4 Dec (₹36,000 + GST, net of TDS) but has no December invoice and isn't a member. Waiting on Tanay.
+  - Until the automatic link is built, re-run this sync by hand.
