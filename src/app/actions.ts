@@ -165,3 +165,32 @@ export async function addUserAction(email: string, name: string, role: string): 
     return 'Saved';
   });
 }
+
+// ---------- Bank receipts ----------
+export async function syncNowAction(): Promise<Result> {
+  const u = await requireUser(true);
+  return wrap(async () => {
+    const { syncBankSheet } = await import('@/lib/banksync');
+    const e = must(await db().from('acc_entities').select('*').eq('code', 'FTG').single(), 'entity');
+    const r = await syncBankSheet(e as never, u.email);
+    return 'note' in r ? r.note : r.skipped;
+  });
+}
+
+/** Dinesh points an unmatched receipt at an invoice, or sets it aside (not an invoice payment). */
+export async function assignReceiptAction(paymentId: string, invoiceId: string | 'ignore' | null, tds: number): Promise<Result> {
+  const u = await requireUser(true);
+  return wrap(async () => {
+    const p = must(await db().from('acc_payments').select('id,entity_id,amount,particulars').eq('id', paymentId).single(), 'receipt') as { id: string; entity_id: string; amount: number; particulars: string | null };
+    if (invoiceId === 'ignore') must(await db().from('acc_payments').update({ invoice_id: null, tds: 0, matched_by: 'ignored' }).eq('id', paymentId), 'ignore');
+    else if (invoiceId === null) must(await db().from('acc_payments').update({ invoice_id: null, tds: 0, matched_by: null }).eq('id', paymentId), 'unmatch');
+    else {
+      const i = must(await db().from('acc_invoices').select('id,member_id,status').eq('id', invoiceId).single(), 'invoice') as { id: string; member_id: string | null; status: string };
+      if (i.status !== 'sent') throw new Error('Pick a sent invoice');
+      must(await db().from('acc_payments').update({ invoice_id: i.id, member_id: i.member_id, tds: Math.max(0, Number(tds) || 0), matched_by: 'manual' }).eq('id', paymentId), 'assign');
+    }
+    must(await db().rpc('acc_recompute_paid', { p_entity: p.entity_id }), 'recompute');
+    await audit(u.email, 'payment.assign', 'payment', paymentId, { invoiceId, tds, particulars: p.particulars, amount: p.amount });
+    return invoiceId === 'ignore' ? 'Set aside' : invoiceId ? 'Matched' : 'Unmatched';
+  });
+}

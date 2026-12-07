@@ -21,7 +21,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
         <p>Invoices are emailed from <b>{entity.sender_email}</b>, with {entity.always_cc.join(', ')} always copied. They appear in that mailbox&apos;s Sent folder, exactly as when Dinesh sends them.</p>
         {conn ? <p className="small">Connected by {conn.connected_by} on {new Date(conn.connected_at).toLocaleDateString('en-IN')}. </p> : <p className="err">Not connected yet.</p>}
         {u.role !== 'viewer' && <a className="btn primary" href={`/api/auth/login?kind=gmail&hint=${encodeURIComponent(entity.sender_email || '')}`}>{conn ? 'Reconnect' : 'Connect'} {entity.sender_email}</a>}
-        <p className="small muted" style={{ marginTop: 8 }}>Google will ask you to sign in as {entity.sender_email} and allow &quot;Send email on your behalf&quot;. The app can only send — it cannot read the mailbox.</p>
+        <p className="small muted" style={{ marginTop: 8 }}>Google will ask you to sign in as {entity.sender_email} and allow two things: &quot;Send email on your behalf&quot; (for invoices) and &quot;See your Google Sheets&quot; (to read receipts from the Bank Recd sheet). It cannot read the mailbox or change any sheet.</p>
       </div>
       <div className="card">
         <h2 style={{ marginTop: 0 }}>Company details on invoices</h2>

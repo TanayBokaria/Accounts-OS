@@ -27,5 +27,5 @@ Start every session by reading `HANDOFF.md`, and update its Status and Log befor
 - `npx tsx scripts/seed-ftg.ts` — generates the one-time FTG import SQL (already applied 7 Dec 2026)
 
 ## Related automations (outside this repo)
-- Bank credits: Apps Script in tanay@findthegap.in + n8n workflow fill the "Bank Recd - 26-27" sheet daily from YES Bank e-statements. Next step: also post receipts to Accounts OS so invoices are marked paid automatically.
+- Bank credits: Apps Script in tanay@findthegap.in + n8n workflow fill the "Bank Recd - 26-27" sheet daily from YES Bank e-statements. Accounts OS reads that sheet (`src/lib/banksync.ts`) to mark invoices paid — the sheet stays the source of truth.
 - Dues check: scheduled Claude task every 5 days; to be switched to read the Accounts OS register.

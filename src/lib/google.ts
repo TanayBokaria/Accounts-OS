@@ -1,5 +1,5 @@
 import 'server-only';
-// Google sign-in (who is using the app) and Gmail sending (as the company's accounts mailbox).
+// Google sign-in (who is using the app), Gmail sending and reading the bank-receipts sheet (as the company's accounts mailbox).
 import { db, must } from './db';
 
 const AUTH = 'https://accounts.google.com/o/oauth2/v2/auth';
@@ -13,7 +13,7 @@ export function authUrl(kind: 'login' | 'gmail', state: string, loginHint?: stri
     redirect_uri: `${appUrl()}/api/auth/callback`,
     response_type: 'code',
     state,
-    scope: kind === 'login' ? 'openid email profile' : 'openid email https://www.googleapis.com/auth/gmail.send',
+    scope: kind === 'login' ? 'openid email profile' : 'openid email https://www.googleapis.com/auth/gmail.send https://www.googleapis.com/auth/spreadsheets.readonly',
     prompt: kind === 'gmail' ? 'consent' : 'select_account',
     access_type: kind === 'gmail' ? 'offline' : 'online',
   });
@@ -32,7 +32,7 @@ export async function exchangeCode(code: string) {
   return { email: String(idt.email).toLowerCase(), name: String(idt.name || idt.email), verified: !!idt.email_verified, refresh_token: j.refresh_token as string | undefined, scope: String(j.scope || '') };
 }
 
-async function accessTokenFor(sender: string): Promise<string> {
+export async function accessTokenFor(sender: string): Promise<string> {
   const row = must(await db().from('acc_mail_connections').select('refresh_token').eq('email', sender).maybeSingle(), 'mail connection');
   if (!row) throw new Error(`${sender} is not connected for sending. Open Settings and connect it.`);
   const r = await fetch(TOKEN, {

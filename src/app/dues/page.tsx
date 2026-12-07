@@ -1,13 +1,17 @@
 import { requireUser } from '@/lib/auth';
 import { db, must } from '@/lib/db';
 import { getEntity, Invoice, paymentState } from '@/lib/invoices';
+import { syncIfStale } from '@/lib/banksync';
 import { dmy, inr } from '@/lib/money';
+import SyncStatus from '../sync-status';
+import Unmatched from './unmatched';
 
 export const dynamic = 'force-dynamic';
 
 // Same layout as Dinesh's "Co-working pending List": Inv No | Date | Client Name | Amount.
 export default async function Dues() {
-  await requireUser();
+  const u = await requireUser();
+  const sync = await syncIfStale();
   const entity = await getEntity();
   const rows = must(await db().from('acc_invoices').select('id,number,seq,invoice_date,bill_to,taxable,total,paid_amount,status,member_id, acc_members(short_name,deducts_tds)')
     .eq('entity_id', entity.id).eq('status', 'sent').order('seq'), 'dues') as unknown as (Invoice & { acc_members: { short_name: string | null; deducts_tds: boolean } | null })[];
@@ -20,21 +24,33 @@ export default async function Dues() {
     });
   const total = due.reduce((s, r) => s + r.balance, 0), expected = due.reduce((s, r) => s + r.expected, 0);
 
+  const loose = must(await db().from('acc_payments').select('id,paid_on,amount,particulars,member_id, acc_members(short_name,name)').eq('entity_id', entity.id).eq('source', 'bank_sheet').is('invoice_id', null).is('matched_by', null).order('paid_on'), 'unmatched') as unknown as
+    { id: string; paid_on: string; amount: number; particulars: string | null; member_id: string | null; acc_members: { short_name: string | null; name: string } | null }[];
+
   return (
     <>
       <h1>Co-working pending list</h1>
-      <p className="sub">Sent invoices not fully paid yet. Payments are matched as they are recorded{' '}
-        <span className="muted">(the bank-statement automation will start recording them here automatically).</span></p>
+      <p className="sub" style={{ marginBottom: 6 }}>Sent invoices not fully paid yet, kept in step with the bank sheet.</p>
+      <SyncStatus at={sync.at} note={sync.note} error={sync.error} canWrite={u.role !== 'viewer'} />
       <table className="t" style={{ maxWidth: 820 }}>
-        <thead><tr><th>Inv No</th><th>Date</th><th>Client Name</th><th className="n">Amount</th><th></th></tr></thead>
+        <thead><tr><th>Inv No</th><th>Date</th><th>Client Name</th><th className="n">Amount</th></tr></thead>
         <tbody>
           {due.map(r => <tr key={r.id}><td className="mono"><a href={`/invoices/${r.id}`}>{r.number}</a></td><td>{dmy(r.invoice_date)}</td>
             <td>{r.acc_members?.short_name || r.bill_to.name}{r.paid_amount > 0 && <span className="pill part" style={{ marginLeft: 6 }}>part paid</span>}{r.acc_members?.deducts_tds && <span className="small muted"> · deducts TDS</span>}</td>
-            <td className="n">{inr(r.balance)}</td><td></td></tr>)}
-          <tr><td colSpan={3}><b>Total</b></td><td className="n"><b>{inr(total)}</b></td><td></td></tr>
+            <td className="n">{inr(r.balance)}</td></tr>)}
+          <tr><td colSpan={3}><b>Total</b></td><td className="n"><b>{inr(total)}</b></td></tr>
         </tbody>
       </table>
       <p className="small" style={{ marginTop: 10 }}>Expected cash after TDS: <b>₹{inr(expected)}</b></p>
+
+      {loose.length > 0 && (
+        <>
+          <h2>Receipts not matched to an invoice ({loose.length})</h2>
+          <p className="small muted">Co-working money in the bank sheet that the app couldn&apos;t tie to an open invoice — cash or Google Pay with no payer yet, day passes, or a name it doesn&apos;t know. Match it, or set it aside if it isn&apos;t an invoice payment.</p>
+          <Unmatched receipts={loose.map(l => ({ id: l.id, paid_on: l.paid_on, amount: Number(l.amount), particulars: l.particulars || '', member: l.acc_members?.short_name || l.acc_members?.name || null }))}
+            invoices={due.map(d => ({ id: d.id, label: `${d.number} · ${d.acc_members?.short_name || d.bill_to.name} · ₹${inr(d.balance)}`, taxable: d.taxable }))} canWrite={u.role !== 'viewer'} />
+        </>
+      )}
     </>
   );
 }

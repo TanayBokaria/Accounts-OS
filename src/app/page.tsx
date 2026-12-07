@@ -3,11 +3,14 @@ import { db, must } from '@/lib/db';
 import { addDays, firstOfMonth, inr, monthEnd, monthLabel, todayIST } from '@/lib/money';
 import { getEntity, paymentState, Invoice } from '@/lib/invoices';
 import PrepareRun from './prepare-run';
+import SyncStatus from './sync-status';
+import { syncIfStale } from '@/lib/banksync';
 
 export const dynamic = 'force-dynamic';
 
 export default async function Home() {
-  await requireUser();
+  const u = await requireUser();
+  const sync = await syncIfStale();            // pull new bank receipts if the last sync is > 10 min old
   const entity = await getEntity();
   const today = todayIST();
   const thisMonth = firstOfMonth(today);
@@ -31,7 +34,8 @@ export default async function Home() {
   return (
     <>
       <h1>This month</h1>
-      <p className="sub">{entity.name} · invoices go out from {entity.sender_email}</p>
+      <p className="sub" style={{ marginBottom: 6 }}>{entity.name} · invoices go out from {entity.sender_email}</p>
+      <SyncStatus at={sync.at} note={sync.note} error={sync.error} canWrite={u.role !== 'viewer'} />
       {[thisMonth, nextMonth].map(p => {
         const s = stats(p);
         if (!s.run && p !== billMonth && !s.sent) return null;

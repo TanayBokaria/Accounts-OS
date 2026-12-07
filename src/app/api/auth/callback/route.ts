@@ -21,6 +21,7 @@ export async function GET(req: NextRequest) {
     if (!me || !['admin', 'accountant'].includes(me.role)) return fail('Sign in first');
     if (g.email !== ent?.sender_email?.toLowerCase()) return NextResponse.redirect(`${appUrl()}/settings?error=${encodeURIComponent(`You signed in as ${g.email}. Connect ${ent?.sender_email} instead.`)}`);
     if (!g.refresh_token || !g.scope.includes('gmail.send')) return NextResponse.redirect(`${appUrl()}/settings?error=${encodeURIComponent('Google did not grant send access. Try again and tick the Gmail box.')}`);
+    if (!g.scope.includes('spreadsheets')) return NextResponse.redirect(`${appUrl()}/settings?error=${encodeURIComponent('Google did not grant access to read the bank sheet. Try again and tick the Google Sheets box.')}`);
     await db().from('acc_mail_connections').upsert({ email: g.email, refresh_token: g.refresh_token, connected_by: me.email, connected_at: new Date().toISOString() });
     await audit(me.email, 'mail.connect', 'mail', g.email, null);
     return NextResponse.redirect(`${appUrl()}/settings?ok=connected`);

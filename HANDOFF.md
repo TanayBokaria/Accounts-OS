@@ -24,7 +24,8 @@ Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS.
 | `SUPABASE_SERVICE_ROLE_KEY` in Vercel | ✅ Tanay pasted |
 | Google OAuth client: GCP project `accounts-os` in intermode.in, Internal, Gmail API on, scopes openid/email/gmail.send; `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` in Vercel | ✅ Google accepts client + redirect |
 | Live smoke test (all pages, PDF, CSV) with a 10-minute viewer test session | ✅ 7 Dec |
-| Dinesh signs in and connects ftgaccounts in Settings | ⏳ after the above |
+| Dinesh signs in and connects ftgaccounts in Settings (Gmail send + Sheets read-only) | ⏳ |
+| Bank receipts sync from the "Bank Recd" sheet (on page open if older than 10 min, daily cron 11:00 IST, Sync now button) | ✅ built; starts once ftgaccounts is connected |
 | January dry run, sent to Tanay only, compared with Dinesh's way | ⏳ late Dec |
 | Go live: January invoices from the tool | 🎯 1 Jan 2027 |
 
@@ -34,7 +35,7 @@ Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS.
 - Outsource Pro: the third seat from 22 Dec makes January two lines (2 + 1 seats). Dinesh may prefer one line of 3. Edit the member's lines.
 
 ## Next pieces of work
-1. Payments: the bank-credits automation (Apps Script in tanay@findthegap.in + n8n) should also POST each matched receipt to Accounts OS. That marks invoices paid and makes the Dues page live. Then switch the "FTG coworking dues check" scheduled task (`trig_01D9mNag6sEeutfFh2kS8xT9`) to read the register.
+1. ~~Payments~~ done 7 Dec (sheet sync). Old note: the bank-credits automation (Apps Script in tanay@findthegap.in + n8n) should also POST each matched receipt to Accounts OS. That marks invoices paid and makes the Dues page live. Then switch the "FTG coworking dues check" scheduled task (`trig_01D9mNag6sEeutfFh2kS8xT9`) to read the register.
 2. Reminder emails for unpaid invoices after N days, with Dinesh approving.
 3. More Accounts OS modules (Tuk Tuk, Old Union Farm, portfolio): add an `acc_entities` row each; the billing code is already per-entity.
 
@@ -56,3 +57,11 @@ Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS.
   - Instaspaces paused. Their invoices are one-off GST-registration-plan renewals per booking (FTG/303 Synergy in Nov, FTG/339 Pegasus in Dec), not monthly. Tanay to confirm.
   - December count: 34 invoices (FTG/306–339) is complete. FTG/303 and 304 were November.
   - Until the automatic link is built, re-run this sync by hand.
+- **7 Dec 2026, evening:** bank receipts sync (`src/lib/banksync.ts`, migration 0003).
+  - **Source.** The app reads Dinesh's "Bank Recd - YY-YY" sheet (current and previous month blocks) with the ftgaccounts Google connection, read-only scope `spreadsheets.readonly`. Only co-working rows count (Co-working Income column) dated from the register start (1 Dec 2026).
+  - **Keys.** Each receipt is keyed `date|amount|n`.
+  - **Matching.** Member: `bank_names` exact, then name contains, then a distinctive word. Invoice: the oldest unpaid sent invoice dated ≤ receipt + 3 days. TDS counted when amount = taxable × 1.08, or the remark says TDS and the member deducts TDS.
+  - **Unmatched receipts** (cash or GPay with no payer, day passes) are listed on Dues for Dinesh to Match or Set aside. His choices are kept across syncs.
+  - **Removals.** Rows deleted from the sheet are removed. `paid_amount` is recomputed from payments every time.
+  - **Data.** `bank_names` is filled from the Automation - Name Map tab. 88Academics and Instaspaces are marked as deducting TDS.
+  - **Settings needed.** The Google client needs the `.../auth/spreadsheets.readonly` scope added on Data Access.
