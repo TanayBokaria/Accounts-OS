@@ -87,7 +87,10 @@ export async function syncBankSheet(entity: Entity & { bank_sheet_id: string | n
     .map(i => ({ ...i, taxable: Number(i.taxable), total: Number(i.total), paid_amount: Number(i.paid_amount) }));
 
   // Safety: a sheet that suddenly reads empty must not wipe recorded payments.
-  if (!inScope.length && existing.some(e => e.paid_on >= from)) throw new Error('The bank sheet read back empty — nothing changed. Check the sheet and try again.');
+  if (!inScope.length && existing.some(e => e.paid_on >= from)) {
+    const rows = (j.values || []) as string[][];
+    throw new Error(`The bank sheet read back empty — nothing changed. Check the sheet and try again. [read ${rows.length} rows from "${tab}"; ${receipts.length} co-working receipts; first: ${receipts[0]?.key || 'none'}; row 4: ${JSON.stringify((rows[3] || []).slice(0, 4))}; row 5: ${JSON.stringify((rows[4] || []).slice(0, 4))}; from ${from}]`);
+  }
 
   const now = new Date().toISOString();
   let added = 0, matched = 0, unmatched = 0, removed = 0;
