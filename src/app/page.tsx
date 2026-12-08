@@ -42,6 +42,7 @@ export default async function Home() {
         return (
           <div className="card" key={p}>
             <div className="row"><h2 style={{ margin: 0 }}>{monthLabel(p)}</h2><div className="spacer" />
+              {s.run && (s.drafts > 0 || s.approved > 0) && <a className="btn gold" href={`/runs/${p}`}>{s.drafts ? `Check & approve ${s.drafts}` : `Send ${s.approved} approved`} →</a>}
               {s.run && <a className="btn primary" href={`/runs/${p}`}>Open {monthLabel(p)} invoices →</a>}
             </div>
             <div className="grid" style={{ marginTop: 12 }}>

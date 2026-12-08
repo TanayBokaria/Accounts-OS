@@ -37,6 +37,18 @@ export type PriorInvoice = { taxable: number; total: number; lines: { descriptio
 const maxD = (a: string, b: string) => (a > b ? a : b);
 const minD = (a: string, b: string) => (a < b ? a : b);
 
+/** What Dinesh bills for — the part between "Antispot Coworking Membership - " and " for the month of". */
+export const SPACE_TYPES = ['private cabin seats', 'Dedicated desk', 'Dedicated Desk seats', 'Private cabin', 'Single seater cabin', '2 seater private cabin',
+  '3-seater private cabin', 'Private cabin (6 Seater)', 'Private cabin (8 Seater)', "manager's cabin", "Private office suite with manager's cabin", 'Dedicated Office Suite', 'Car park'];
+
+/** Swap the space type in a description, keeping everything else (period, dates) as it is. */
+export function withSpaceType(desc: string, type: string): string {
+  const m = desc.match(/^(Antispot Coworking Membership - )(.*?)( for (the month of|the period)[\s\S]*)$/);
+  if (m) return m[1] + type + m[3];
+  const tail = desc.match(/( for the month of[\s\S]*)$/);
+  return `Antispot Coworking Membership - ${type}${tail ? tail[1] : ' for the month of {period}'}`;
+}
+
 export const DEFAULT_DESCRIPTION = 'Antispot Coworking Membership - private cabin seats for the month of {period}';
 
 /** Period a member is billed for in the run of month `period` (YYYY-MM-01). */

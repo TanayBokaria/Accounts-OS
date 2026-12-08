@@ -1,6 +1,7 @@
 'use client';
 import type { Line } from '@/lib/billing';
 import { inr } from '@/lib/money';
+import { SPACE_TYPES, withSpaceType } from '@/lib/billing';
 
 /** Editable invoice lines: description, rate × qty (or a plain amount). */
 export default function LineEditor({ lines, onChange }: { lines: Line[]; onChange: (l: Line[]) => void }) {
@@ -17,7 +18,9 @@ export default function LineEditor({ lines, onChange }: { lines: Line[]; onChang
       <tbody>
         {lines.map((l, i) => (
           <tr key={i}>
-            <td><textarea rows={2} style={{ width: '100%' }} value={l.description} onChange={e => set(i, { description: e.target.value })} /></td>
+            <td><textarea rows={2} style={{ width: '100%' }} value={l.description} onChange={e => set(i, { description: e.target.value })} />
+              <select className="small" value="" onChange={e => e.target.value && set(i, { description: withSpaceType(l.description, e.target.value) })} title="Change what is billed (cabin, desk…) without retyping">
+                <option value="">Change type…</option>{SPACE_TYPES.map(t => <option key={t} value={t}>{t}</option>)}</select></td>
             <td className="n"><input style={{ width: 90, textAlign: 'right' }} inputMode="decimal" value={l.rate ?? ''} onChange={e => set(i, { rate: numOrNull(e.target.value) })} /></td>
             <td className="n"><input style={{ width: 60, textAlign: 'right' }} inputMode="decimal" value={l.qty ?? ''} onChange={e => set(i, { qty: numOrNull(e.target.value) })} /></td>
             <td className="n">{l.rate != null && l.qty != null ? inr(l.amount) : <input style={{ width: 100, textAlign: 'right' }} inputMode="decimal" value={l.amount} onChange={e => set(i, { amount: Number(e.target.value) || 0 })} />}</td>

@@ -4,7 +4,7 @@ import { useRouter } from 'next/navigation';
 import type { BillingItem } from '@/lib/billing';
 import { addDays, dmy, inr, monthEnd } from '@/lib/money';
 import { addRateAction, endRateAction } from '@/app/actions';
-import { DEFAULT_DESCRIPTION } from '@/lib/billing';
+import { DEFAULT_DESCRIPTION, SPACE_TYPES, withSpaceType } from '@/lib/billing';
 
 export default function RateLines({ memberId, items, today, canWrite }: { memberId: string; items: BillingItem[]; today: string; canWrite: boolean }) {
   const router = useRouter();
@@ -40,7 +40,9 @@ export default function RateLines({ memberId, items, today, canWrite }: { member
       {canWrite && !open && <button className="btn" style={{ marginTop: 10 }} onClick={() => setOpen(true)}>Change rate / add a line</button>}
       {canWrite && open && (
         <div style={{ marginTop: 12 }}>
-          <label className="f">Description (&#123;period&#125; becomes the month) <input value={n.description} onChange={e => setN({ ...n, description: e.target.value })} /></label>
+          <label className="f">What is billed <select value="" onChange={e => e.target.value && setN({ ...n, description: withSpaceType(n.description, e.target.value) })}>
+            <option value="">Pick a type (private cabin, dedicated desk…) or edit the wording below</option>{SPACE_TYPES.map(t => <option key={t} value={t}>{t}</option>)}</select></label>
+          <label className="f">Description on the invoice (&#123;period&#125; becomes the month) <input value={n.description} onChange={e => setN({ ...n, description: e.target.value })} /></label>
           <div className="row">
             <label className="f">Rate ₹ <input inputMode="decimal" value={n.rate} onChange={e => setN({ ...n, rate: e.target.value })} /></label>
             <label className="f">Qty <input inputMode="decimal" value={n.qty} onChange={e => setN({ ...n, qty: e.target.value })} /></label>

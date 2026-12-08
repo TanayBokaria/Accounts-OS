@@ -2,7 +2,7 @@
 
 Keep this file current. Anyone (person or Claude session) picking up the work starts here, then reads `CLAUDE.md` for the rules.
 
-_Last updated: 7 Dec 2026, 19:15 IST_
+_Last updated: 8 Dec 2026, 17:45 IST_
 
 ## What this is
 Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS. It replaces Dinesh's AutoCrat mail-merge and the invoices he types by hand. Dinesh approves every invoice before it goes out (Tanay's rule).
@@ -65,3 +65,9 @@ Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS.
   - **Removals.** Rows deleted from the sheet are removed. `paid_amount` is recomputed from payments every time.
   - **Data.** `bank_names` is filled from the Automation - Name Map tab. 88Academics and Instaspaces are marked as deducting TDS.
   - **Settings needed.** The Google client needs the `.../auth/spreadsheets.readonly` scope added on Data Access.
+- **8 Dec 2026**
+  - The receipts sync hadn't run because ftgaccounts wasn't connected. Caught up by hand: Annai Golden ₹8,260 on 7 Dec → FTG/319. 15 invoices due, ₹3,49,584.
+  - Tanay added the `spreadsheets.readonly` scope; the Google Sheets API must be enabled too.
+  - Dinesh signed in as ftgaccounts, but hasn't clicked Settings → Connect yet.
+  - Added a "Change type…" picker (private cabin / dedicated desk / office suite…) on invoice lines and member rate lines. It swaps the space type in the description without retyping.
+  - The home page now shows a gold "Check & approve N" / "Send N approved" button when a month has work waiting.
