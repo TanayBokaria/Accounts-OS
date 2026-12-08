@@ -134,7 +134,7 @@ export async function syncBankSheet(entity: Entity & { bank_sheet_id: string | n
 function addDays(iso: string, n: number) { const d = new Date(iso + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
 
 /** Called when the dashboard or dues page opens: syncs if the last sync is older than `minutes`. Never throws. */
-export async function syncIfStale(minutes = 10): Promise<{ at: string | null; note: string | null; error?: string }> {
+export async function syncIfStale(minutes = 1): Promise<{ at: string | null; note: string | null; error?: string }> {
   const e = must(await db().from('acc_entities').select('*').eq('code', 'FTG').single(), 'entity') as Entity & { bank_sheet_id: string | null; last_bank_sync: string | null; last_bank_sync_note: string | null };
   const conn = (await db().from('acc_mail_connections').select('email').eq('email', e.sender_email || '').maybeSingle()).data;
   if (!conn) return { at: e.last_bank_sync, note: e.last_bank_sync_note, error: 'Receipts sync starts once the accounts mailbox is connected in Settings.' };

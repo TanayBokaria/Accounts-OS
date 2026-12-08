@@ -10,7 +10,7 @@ export const dynamic = 'force-dynamic';
 
 export default async function Home() {
   const u = await requireUser();
-  const sync = await syncIfStale();            // pull new bank receipts if the last sync is > 10 min old
+  const sync = await syncIfStale();            // pull new bank receipts (at most once a minute)
   const entity = await getEntity();
   const today = todayIST();
   const thisMonth = firstOfMonth(today);

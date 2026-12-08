@@ -79,3 +79,5 @@ Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS.
     - Every 5 minutes, and whenever the tab comes back into view, an open tab refreshes its figures.
     - If a new deployment is live (commit SHA differs), it reloads into it.
     - It never reloads while someone is typing or has unsaved changes (`data-unsaved` on editors). In that case it shows a "newer version ready" banner and reloads as soon as they are free.
+  - Correction: my 8 Dec catch-up missed two 7 Dec rows. Now added: Southshade ₹8,260 → FTG/308, and Adonmo ₹86,400 + ₹8,000 TDS → FTG/328. Annai re-keyed to `2026-12-07|8260|2` (it sits below Southshade in the sheet). 13 due, ₹2,46,924.
+  - The sheet is now read at most once a minute (was 10) whenever home or Dues is opened, or the tab's 5-minute refresh runs. So there is effectively no lag once ftgaccounts is connected.
