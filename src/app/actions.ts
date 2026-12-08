@@ -80,7 +80,7 @@ export async function oneOffAction(memberId: string, date: string, lines: Line[]
 export type MemberInput = {
   id?: string; name: string; short_name: string; address: string; gstin: string; state_code: string; emails_to: string; emails_cc: string;
   contact: string; deducts_tds: boolean; bank_names: string; billing_cycle: 'calendar' | 'anniversary'; anchor_day: string;
-  status: 'active' | 'paused' | 'left'; start_date: string; end_date: string; notes: string;
+  status: 'active' | 'paused' | 'left'; start_date: string; end_date: string; notes: string; docs_url: string;
 };
 
 export async function saveMemberAction(m: MemberInput): Promise<Result> {
@@ -95,6 +95,7 @@ export async function saveMemberAction(m: MemberInput): Promise<Result> {
     const bad = [...list(m.emails_to), ...list(m.emails_cc)].find(e => !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e));
     if (bad) throw new Error(`"${bad}" is not an email address`);
     if (!m.name.trim()) throw new Error('Name is required');
+    if (m.docs_url.trim() && !/^https:\/\/(drive|docs)\.google\.com\//.test(m.docs_url.trim())) throw new Error('The documents link should be a Google Drive folder link');
     const ent = await inv.getEntity();
     const row = {
       entity_id: ent.id, name: m.name.trim(), short_name: m.short_name.trim() || null,
@@ -102,7 +103,7 @@ export async function saveMemberAction(m: MemberInput): Promise<Result> {
       emails_to: list(m.emails_to), emails_cc: list(m.emails_cc), contact: m.contact.trim() || null, deducts_tds: m.deducts_tds,
       bank_names: m.bank_names.split('\n').map(s => s.trim()).filter(Boolean), billing_cycle: m.billing_cycle,
       anchor_day: m.billing_cycle === 'anniversary' ? Number(m.anchor_day) || null : null, status: m.status,
-      start_date: m.start_date || null, end_date: m.end_date || null, notes: m.notes.trim() || null, updated_at: new Date().toISOString(),
+      start_date: m.start_date || null, end_date: m.end_date || null, notes: m.notes.trim() || null, docs_url: m.docs_url.trim() || null, updated_at: new Date().toISOString(),
     };
     if (m.id) {
       const before = must(await db().from('acc_members').select('*').eq('id', m.id).single(), 'member');

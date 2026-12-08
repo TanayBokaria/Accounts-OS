@@ -37,7 +37,7 @@ export default function InvoiceActions({ inv, canWrite, canRevise, reviseBy }: P
   const editable = inv.status === 'draft' || inv.status === 'approved';
 
   return (
-    <div className="card">
+    <div className="card" data-unsaved={String(JSON.stringify(lines) !== JSON.stringify(inv.lines) || !!reason || !!cnAmt || !!pay.amount)}>
       {msg && <div className={msg.ok ? 'ok' : 'err'}>{msg.text}</div>}
       <div className="row" style={{ marginBottom: mode ? 12 : 0 }}>
         {inv.status === 'draft' && <button className="btn primary" disabled={busy} onClick={() => run(() => approveAction([inv.id]))}>Approve (gives it a number)</button>}

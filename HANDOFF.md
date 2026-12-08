@@ -2,7 +2,7 @@
 
 Keep this file current. Anyone (person or Claude session) picking up the work starts here, then reads `CLAUDE.md` for the rules.
 
-_Last updated: 8 Dec 2026, 17:45 IST_
+_Last updated: 8 Dec 2026, 18:10 IST_
 
 ## What this is
 Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS. It replaces Dinesh's AutoCrat mail-merge and the invoices he types by hand. Dinesh approves every invoice before it goes out (Tanay's rule).
@@ -71,3 +71,11 @@ Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS.
   - Dinesh signed in as ftgaccounts, but hasn't clicked Settings → Connect yet.
   - Added a "Change type…" picker (private cabin / dedicated desk / office suite…) on invoice lines and member rate lines. It swaps the space type in the description without retyping.
   - The home page now shows a gold "Check & approve N" / "Send N approved" button when a month has work waiting.
+  - **Member documents.** Member KYC and contract folders, from ftgaccounts' Drive folder `1xeL8TmfsXpScS2m9o-hDRWQ_D-IdmoOR` (migration 0004).
+    - 21 members are linked: `acc_members.docs_url`, shown as a gold button on the member page and 📁 in the list. Editable under Details.
+    - No folder yet: Annai Golden, AR Machineries, Atelier 101, Auger, Eastmount, I SOL, Illum, k network, Lexworth, Maharshi, Sampath P, SingX, SM Global, Tri-Bee.
+    - Folders with no member: Peacock Wealth Management (created 8 Dec, maybe a new member?), Onsemble Global, Launch Ecom Solutions (likely former members).
+  - **Live updates (`src/app/live-update.tsx`, `/api/version`), no Vercel add-on, free.**
+    - Every 5 minutes, and whenever the tab comes back into view, an open tab refreshes its figures.
+    - If a new deployment is live (commit SHA differs), it reloads into it.
+    - It never reloads while someone is typing or has unsaved changes (`data-unsaved` on editors). In that case it shows a "newer version ready" banner and reloads as soon as they are free.

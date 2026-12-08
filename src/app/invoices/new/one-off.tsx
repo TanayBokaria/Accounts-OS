@@ -11,7 +11,7 @@ export default function OneOff({ members, initialMember, today }: { members: { i
   const [err, setErr] = useState('');
   const [busy, start] = useTransition();
   return (
-    <div className="card">
+    <div className="card" data-unsaved={String(!!member)}>
       {err && <div className="err">{err}</div>}
       <div className="row">
         <label className="f" style={{ flex: 1 }}>Bill to <select value={member} onChange={e => setMember(e.target.value)}>

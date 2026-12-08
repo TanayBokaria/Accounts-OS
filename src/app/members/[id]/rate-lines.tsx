@@ -17,7 +17,7 @@ export default function RateLines({ memberId, items, today, canWrite }: { member
   const done = (r: { ok: boolean; msg?: string; error?: string }) => { setMsg(r.ok ? { ok: true, text: r.msg || 'Saved' } : { ok: false, text: r.error || 'Failed' }); if (r.ok) router.refresh(); };
 
   return (
-    <div className="card">
+    <div className="card" data-unsaved={String(open && !!n.rate)}>
       {msg && <div className={msg.ok ? 'ok' : 'err'}>{msg.text}</div>}
       <table className="t">
         <thead><tr><th>Line</th><th className="n">Rate × qty</th><th>From</th><th>To</th><th></th></tr></thead>

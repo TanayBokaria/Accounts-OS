@@ -12,9 +12,10 @@ export default function MemberForm({ member, canWrite }: { member: Member | null
     gstin: member?.gstin || '', state_code: member?.state_code || '33', emails_to: (member?.emails_to || []).join(', '), emails_cc: (member?.emails_cc || []).join(', '),
     contact: member?.contact || '', deducts_tds: member?.deducts_tds || false, bank_names: (member?.bank_names || []).join('\n'),
     billing_cycle: member?.billing_cycle || 'calendar', anchor_day: String(member?.anchor_day || ''), status: member?.status || 'active',
-    start_date: member?.start_date || '', end_date: member?.end_date || '', notes: member?.notes || '',
+    start_date: member?.start_date || '', end_date: member?.end_date || '', notes: member?.notes || '', docs_url: member?.docs_url || '',
   });
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [first] = useState(() => JSON.stringify(f));
   const [busy, start] = useTransition();
   const set = (k: keyof MemberInput) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) =>
     setF({ ...f, [k]: e.target.type === 'checkbox' ? (e.target as HTMLInputElement).checked : e.target.value });
@@ -22,7 +23,7 @@ export default function MemberForm({ member, canWrite }: { member: Member | null
   const gOk = !g || g === 'URP' || gstinValid(g);
 
   return (
-    <form className="card" onSubmit={e => { e.preventDefault(); start(async () => { const r = await saveMemberAction(f); if (r) { setMsg(r.ok ? { ok: true, text: r.msg || 'Saved' } : { ok: false, text: r.error }); if (r.ok) router.refresh(); } }); }}>
+    <form className="card" data-unsaved={String(JSON.stringify(f) !== first && !msg?.ok)} onSubmit={e => { e.preventDefault(); start(async () => { const r = await saveMemberAction(f); if (r) { setMsg(r.ok ? { ok: true, text: r.msg || 'Saved' } : { ok: false, text: r.error }); if (r.ok) router.refresh(); } }); }}>
       {msg && <div className={msg.ok ? 'ok' : 'err'}>{msg.text}</div>}
       <fieldset disabled={!canWrite || busy} style={{ border: 0, padding: 0, margin: 0 }}>
         <label className="f">Name as printed on the invoice <input value={f.name} onChange={set('name')} required /></label>
@@ -48,6 +49,7 @@ export default function MemberForm({ member, canWrite }: { member: Member | null
           {f.billing_cycle === 'anniversary' && <label className="f">Day of month <input type="number" min={1} max={31} value={f.anchor_day} onChange={set('anchor_day')} /></label>}
         </div>
         <label className="f">How they appear in the bank statement (one per line, for matching payments) <textarea rows={2} value={f.bank_names} onChange={set('bank_names')} /></label>
+        <label className="f">KYC &amp; contract folder (Google Drive link) <input value={f.docs_url} onChange={set('docs_url')} placeholder="https://drive.google.com/drive/folders/…" /></label>
         <label className="f">Notes <textarea rows={3} value={f.notes} onChange={set('notes')} /></label>
         {canWrite && <button className="btn primary">{busy ? 'Saving…' : member ? 'Save' : 'Add member'}</button>}
       </fieldset>

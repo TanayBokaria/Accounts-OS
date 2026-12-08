@@ -7,14 +7,14 @@ export type Entity = {
   bank_ifsc: string | null; account_name: string | null; gpay: string | null; signatory: string | null;
   sac: string; invoice_prefix: string; invoice_title: string; show_place_of_supply: boolean;
   payment_terms: string; payment_note: string; sender_email: string | null; always_cc: string[];
-  email_subject: string; email_body: string;
+  email_subject: string; email_body: string; docs_root_url?: string | null;
 };
 
 export type Member = {
   id: string; entity_id: string; name: string; short_name: string | null; address_lines: string[];
   gstin: string | null; state_code: string; emails_to: string[]; emails_cc: string[]; contact: string | null;
   deducts_tds: boolean; bank_names: string[]; billing_cycle: 'calendar' | 'anniversary'; anchor_day: number | null;
-  status: 'active' | 'paused' | 'left'; start_date: string | null; end_date: string | null; notes: string | null;
+  status: 'active' | 'paused' | 'left'; start_date: string | null; end_date: string | null; notes: string | null; docs_url?: string | null;
 };
 
 export type BillingItem = {
