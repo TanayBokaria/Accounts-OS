@@ -22,11 +22,15 @@ const tokens = (s: string) => s.toUpperCase().split(/[^A-Z0-9]+/).filter(t => t.
 export function parseSheet(rows: string[][]): Receipt[] {
   const out: Receipt[] = [];
   const seen = new Map<string, number>();
-  // A block starts where a header row has "Date" followed by "Particulars".
-  const header = rows.findIndex(r => r.some((c, i) => c?.trim() === 'Date' && r[i + 1]?.trim() === 'Particulars'));
-  if (header < 0) throw new Error('Could not find the "Date | Particulars" header in the sheet');
-  const starts = rows[header].map((c, i) => (c?.trim() === 'Date' && rows[header][i + 1]?.trim() === 'Particulars' ? i : -1)).filter(i => i >= 0).slice(0, 2);
-  for (const col of starts) {
+  // A block starts wherever a cell says "Date" with "Particulars" next to it. Blocks don't all start on
+  // the same row (older months sit a row higher), so find each one on its own; newest month is leftmost.
+  const heads: { row: number; col: number }[] = [];
+  for (let r = 0; r < Math.min(rows.length, 15); r++) (rows[r] || []).forEach((c, i) => {
+    if (c?.trim() === 'Date' && rows[r][i + 1]?.trim() === 'Particulars' && !heads.some(h => h.col === i)) heads.push({ row: r, col: i });
+  });
+  if (!heads.length) throw new Error('Could not find the "Date | Particulars" header in the sheet');
+  heads.sort((a, b) => a.col - b.col);
+  for (const { row: header, col } of heads.slice(0, 2)) {
     // Block month from its title, e.g. "1st December-2026 to 31st December-2026"
     const title = rows.slice(0, header).map(r => r[col] || '').join(' ').toUpperCase();
     const mi = MONTHS.findIndex(m => title.includes(m));
