@@ -24,7 +24,7 @@ Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS.
 | `SUPABASE_SERVICE_ROLE_KEY` in Vercel | ✅ Tanay pasted |
 | Google OAuth client: GCP project `accounts-os` in intermode.in, Internal, Gmail API on, scopes openid/email/gmail.send; `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` in Vercel | ✅ Google accepts client + redirect |
 | Live smoke test (all pages, PDF, CSV) with a 10-minute viewer test session | ✅ 7 Dec |
-| Dinesh signs in and connects ftgaccounts in Settings (Gmail send + Sheets read-only) | ⏳ |
+| Dinesh signs in and connects ftgaccounts in Settings (Gmail send + Sheets read-only) | ✅ 8 Dec 17:42 |
 | Bank receipts sync from the "Bank Recd" sheet (on page open if older than 10 min, daily cron 11:00 IST, Sync now button) | ✅ built; starts once ftgaccounts is connected |
 | January dry run, sent to Tanay only, compared with Dinesh's way | ⏳ late Dec |
 | Go live: January invoices from the tool | 🎯 1 Jan 2027 |
@@ -81,3 +81,5 @@ Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS.
     - It never reloads while someone is typing or has unsaved changes (`data-unsaved` on editors). In that case it shows a "newer version ready" banner and reloads as soon as they are free.
   - Correction: my 8 Dec catch-up missed two 7 Dec rows. Now added: Southshade ₹8,260 → FTG/308, and Adonmo ₹86,400 + ₹8,000 TDS → FTG/328. Annai re-keyed to `2026-12-07|8260|2` (it sits below Southshade in the sheet). 13 due, ₹2,46,924.
   - The sheet is now read at most once a minute (was 10) whenever home or Dues is opened, or the tab's 5-minute refresh runs. So there is effectively no lag once ftgaccounts is connected.
+  - **First live sync failed.** Older month blocks in the sheet have their "Date | Particulars" header one row higher, so the parser picked the Oct/Sep blocks. Fixed: each block's header is found on its own row.
+  - **Sync now works.** 18:20 run: all 22 December receipts in the sheet match the recorded ones, nothing missing. 13 invoices due, ₹2,46,924.
