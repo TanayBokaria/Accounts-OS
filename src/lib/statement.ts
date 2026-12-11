@@ -68,7 +68,9 @@ export function parseStatement(text: string): Statement {
   const sum = text.replace(/\n/g, ' ').match(/Opening Balance: ?([\d,.-]+) Total Deposits: ?([\d,.-]+) Total Withdrawals: ?([\d,.-]+) Closing Balance: ?([\d,.-]+)/i);
   if (sum) { st.opening = num(sum[1]); st.total_deposits = num(sum[2]); st.total_withdrawals = num(sum[3]); st.closing = num(sum[4]); }
 
-  type Cur = { date: string; parts: string[]; done: boolean; dep?: number; wd?: number; bal?: number };
+  type Cur = { date: string; parts: string[]; done: boolean; dep?: number; wd?: number; bal?: number; ref?: string };
+  // Text just before the amounts on the same line is the Cheque/Reference column when it's one long code (ACH, tax payments).
+  const take = (c: Cur, pre: string) => { if (c.parts.length && /^[A-Z0-9]{10,}$/.test(pre) && /\d{8,}/.test(pre)) c.ref = pre; else if (pre) c.parts.push(pre); };
   const raw: Cur[] = [];
   let cur: Cur | null = null, skipping = false;
   for (const l of lines) {
@@ -88,14 +90,14 @@ export function parseStatement(text: string): Statement {
     if (!cur || cur.done) continue;
     if (/^Opening Balance:/i.test(l)) { cur = null; continue; }
     const t = l.match(THREE);
-    if (t) { const pre = l.slice(0, l.length - t[0].length).trim(); if (pre) cur.parts.push(pre); cur.dep = num(t[1]); cur.wd = num(t[2]); cur.bal = num(t[3]); cur.done = true; continue; }
+    if (t) { const pre = l.slice(0, l.length - t[0].length).trim(); take(cur, pre); cur.dep = num(t[1]); cur.wd = num(t[2]); cur.bal = num(t[3]); cur.done = true; continue; }
     cur.parts.push(l);
   }
   let n = 0;
   for (const r of raw) {
     if (!r.done) { st.unread++; continue; }
     const description = joinWrapped(r.parts);
-    st.txns.push({ date: r.date, line_no: ++n, description, utr: utrOf(description), counterparty: counterpartyOf(description), deposit: r.dep!, withdrawal: r.wd!, balance: r.bal! });
+    st.txns.push({ date: r.date, line_no: ++n, description, utr: r.ref || utrOf(description), counterparty: counterpartyOf(description), deposit: r.dep!, withdrawal: r.wd!, balance: r.bal! });
   }
   return st;
 }

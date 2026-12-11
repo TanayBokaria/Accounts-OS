@@ -95,3 +95,32 @@ eq(res.map(r => [r.useLedger, r.source, r.vtype, r.voucherNo]), [['AE TALENTBRID
 const rows = voucherRows(res, 'Yes Bank Acc No: 000563700001108');
 eq(rows.slice(1).map(r => [r[1], r[5], r[6], r[7]]), [['Bank Receipt', 'AE TALENTBRIDGE PVT LTD', 118000, 'Cr'], [null, 'Yes Bank Acc No: 000563700001108', 118000, 'Dr'], ['Bank Payment', 'Jadhav Salary Advance', 5000, 'Dr'], [null, 'Yes Bank Acc No: 000563700001108', 5000, 'Cr']], 'two rows per voucher, Dr/Cr like the sample');
 fs.writeFileSync(process.env.OUT || '/dev/null', buildXlsx('Accounting Voucher', rows));
+
+// 7 Dec: ACH / tax debits carry their reference in the Cheque/Reference column, on the amounts line.
+{
+  const s7 = parseStatement(`YOUR ACCOUNT STATEMENT FROM 07-Dec-2026 TO 07-Dec-2026
+Deposits Withdrawals Running Balance
+07-Dec-2026 07-Dec-2026 B/F 9,02,210.43
+07-Dec-2026 07-Dec-2026 
+ACH DR HDFC BANK LIMITED 000
+0169769266 FIND THE GAP 10 
+003937162142 0.00 2,27,885.00 6,74,325.43
+07-Dec-2026 07-Dec-2026 
+NET TXN: CBDTYPMC 26120700358
+221 CBDTMSME 
+551151269258 0.00 5,000.00 6,69,325.43
+07-Dec-2026 07-Dec-2026
+NEFT Cr-SBIN0061071-ANNAI GOL
+DEN BUILDERS-FIND THE CAP-SBI
+N226341540815
+8,260.00 0.00 6,77,585.43
+Opening Balance: 9,02,210.43 Total Deposits: 8,260.00 Total Withdrawals: 2,32,885.00 Closing Balance: 6,77,585.43`);
+  const assert = (c: boolean, m: string) => { if (!c) { console.error('FAIL', m); process.exit(1); } };
+  assert(s7.txns.length === 3, '7 Dec lines');
+  assert(s7.txns[0].utr === '003937162142', 'ACH ref ' + s7.txns[0].utr);
+  assert(!s7.txns[0].description.includes('003937162142'), 'ref not in narration');
+  assert(s7.txns[1].utr === '551151269258', 'tax ref');
+  assert(s7.txns[2].utr === 'SBIN226341540815', 'NEFT utr ' + s7.txns[2].utr);
+  assert(checkStatement(s7).length === 0, '7 Dec adds up');
+  console.log('7 Dec reference column ok');
+}
