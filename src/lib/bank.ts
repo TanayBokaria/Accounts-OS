@@ -23,6 +23,8 @@ async function entityForStatement(text: string, code?: string): Promise<Ent> {
     const e = await ent(code.toUpperCase());
     if (acct && e.bank_account && e.bank_account !== acct) throw new Error(`This statement is for account ${acct}, not ${e.name}'s account ${e.bank_account}`);
     if (acct && !e.bank_account) {   // first statement for this business links its account number
+      const other = must(await db().from('acc_entities').select('name').eq('bank_account', acct).maybeSingle(), 'account owner') as { name: string } | null;
+      if (other) throw new Error(`This statement is for ${other.name}'s account ${acct}, not ${e.name}`);
       must(await db().from('acc_entities').update({ bank_account: acct }).eq('id', e.id), 'link account');
       await audit('bank automation', 'entity.bank_account', 'entity', e.id, { account: acct });
       e.bank_account = acct;
