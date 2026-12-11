@@ -124,3 +124,40 @@ Opening Balance: 9,02,210.43 Total Deposits: 8,260.00 Total Withdrawals: 2,32,88
   assert(checkStatement(s7).length === 0, '7 Dec adds up');
   console.log('7 Dec reference column ok');
 }
+
+// The Stubborn Baker: its Tally company uses "Receipt"/"Payment" and the bank ledger "YES Bank".
+// Lines below are the two transactions in Dinesh's Tally_TSB_Voucher_format.xlsx; rules are the ones seeded from it.
+{
+  const assert = (c: boolean, m: string) => { if (!c) { console.error('FAIL', m); process.exit(1); } };
+  const s = parseStatement(`YOUR ACCOUNT STATEMENT FROM 06-Dec-2026 TO 07-Dec-2026
+Statement Of Transactions In Savings/Current Account No:000000000000000 For The Period Of 06-Dec-2026 to 07-Dec-2026
+Deposits Withdrawals Running Balance
+06-Dec-2026 06-Dec-2026 B/F 1,00,000.00
+06-Dec-2026 06-Dec-2026
+IMPS/GOOGLEINDIADIGITALSER
+VICESPRIVATELIMITEDNODA/XX
+X2063/RRN:634000589065/AXIS BA
+NK
+17,302.00 0.00 1,17,302.00
+07-Dec-2026 07-Dec-2026
+IMPS/NA/XXXX6031/RRN:6341560
+09659/157496840712000002/KOTAK
+MAHINDRA BANK LIMITED/TANVI
+BOKARIA/Tanvi Kotak CC6031
+0.00 84,393.96 32,908.04
+Opening Balance: 1,00,000.00 Total Deposits: 17,302.00 Total Withdrawals: 84,393.96 Closing Balance: 32,908.04`);
+  assert(checkStatement(s).length === 0, 'TSB sample adds up');
+  const txns = s.txns.map((t, i) => ({ ...t, txn_date: t.date, id: String(i), ledger: null, voucher_type: null, exported_at: null, exported_by: null, exported_ledger: null }));
+  const rules = [
+    { id: 'a', match_text: 'GOOGLEINDIADIGITALSERVICES', direction: 'in' as const, ledger: 'URP Customers - Direct Sales', voucher_type: null },
+    { id: 'b', match_text: 'Tanvi Kotak CC6031', direction: 'out' as const, ledger: 'KOTAK CREDIT CARD -Xxxx5418/6031', voucher_type: null },
+  ];
+  const r = resolve(txns, rules, [], () => null, new Set(), { in: 'Receipt', out: 'Payment' });
+  const rows = voucherRows(r, 'YES Bank');
+  const pick = (row: unknown[]) => [row[1], row[2], row[5], row[6], row[7]];
+  assert(JSON.stringify(pick(rows[1])) === JSON.stringify(['Receipt', '634000589065', 'URP Customers - Direct Sales', 17302, 'Cr']), 'TSB receipt ' + JSON.stringify(pick(rows[1])));
+  assert(JSON.stringify(pick(rows[2])) === JSON.stringify([null, null, 'YES Bank', 17302, 'Dr']), 'TSB receipt bank row');
+  assert(JSON.stringify(pick(rows[3])) === JSON.stringify(['Payment', '634156009659', 'KOTAK CREDIT CARD -Xxxx5418/6031', 84393.96, 'Dr']), 'TSB payment ' + JSON.stringify(pick(rows[3])));
+  assert(JSON.stringify(pick(rows[4])) === JSON.stringify([null, null, 'YES Bank', 84393.96, 'Cr']), 'TSB payment bank row');
+  console.log('ok  TSB: Receipt/Payment, YES Bank ledger, rules from Dinesh\'s sample');
+}

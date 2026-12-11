@@ -203,10 +203,10 @@ export async function setLedgerAction(id: string, ledger: string, remember: { te
 }
 
 /** Dinesh pastes the ledger names from Tally's List of Accounts (one per line, optionally "name<TAB>group"). */
-export async function importLedgersAction(text: string, replace: boolean): Promise<Result> {
+export async function importLedgersAction(text: string, replace: boolean, code = 'FTG'): Promise<Result> {
   const u = await requireUser(true);
   return wrap(async () => {
-    const ent = await inv.getEntity();
+    const ent = await inv.getEntity(code);
     const rows = text.split(/\r?\n/).map(l => l.split('\t')).map(([n, g]) => ({ name: (n || '').trim(), ledger_group: (g || '').trim() || null }))
       .filter(r => r.name && !/^(particulars|name|ledger name|list of ledgers)$/i.test(r.name));
     if (!rows.length) throw new Error('Paste at least one ledger name');

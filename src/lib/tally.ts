@@ -24,7 +24,8 @@ export const voucherNo = (t: Pick<BankTxn, 'utr' | 'txn_date' | 'line_no'>) => t
  *     (these are his Tally ledger names — e.g. "AE TALENTBRIDGE PVT LTD"), or the member's Tally ledger;
  *  otherwise left for Dinesh to choose.
  */
-export function resolve(txns: BankTxn[], rules: Rule[], sheet: SheetRow[], memberLedger: (sheetName: string) => string | null, known: Set<string>): Resolved[] {
+export function resolve(txns: BankTxn[], rules: Rule[], sheet: SheetRow[], memberLedger: (sheetName: string) => string | null, known: Set<string>,
+  types: { in: string; out: string } = { in: 'Bank Receipt', out: 'Bank Payment' }): Resolved[] {
   const used = new Set<number>();
   const sorted = [...rules].sort((a, b) => b.match_text.length - a.match_text.length); // most specific first
   return txns.map(t => {
@@ -45,7 +46,7 @@ export function resolve(txns: BankTxn[], rules: Rule[], sheet: SheetRow[], membe
         else { const m = memberLedger(name); useLedger = m || name; source = m ? 'member' : 'sheet'; why = `bank sheet: ${name}`; }
       }
     }
-    const vtype = t.voucher_type || (dir === 'in' ? 'Bank Receipt' : 'Bank Payment');
+    const vtype = t.voucher_type || (dir === 'in' ? types.in : types.out);  // each Tally company names these its own way
     const warn = useLedger && known.size && !known.has(useLedger) ? 'Not in the Tally ledger list — check spelling or create it in Tally first' : null;
     return { ...t, useLedger, source, why, vtype, voucherNo: voucherNo(t), warn };
   });

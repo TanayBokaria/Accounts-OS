@@ -13,6 +13,10 @@ header.top .brand span { color: var(--gold); }
 header.top nav { display: flex; gap: 4px; flex: 1; }
 header.top nav a { color: #cfd6e4; text-decoration: none; padding: 6px 10px; border-radius: 6px; }
 header.top nav a:hover, header.top nav a.on { background: var(--navy-2); color: #fff; }
+header.top nav .navsec { display: flex; align-items: center; gap: 2px; padding-right: 10px; margin-right: 6px; border-right: 1px solid var(--navy-2); }
+header.top nav .navsec:last-of-type { border-right: 0; }
+header.top nav .navlabel { color: var(--gold); font-size: 11px; text-transform: uppercase; letter-spacing: .06em; margin-right: 6px; white-space: nowrap; }
+@media (max-width: 900px) { header.top nav { overflow-x: auto; } header.top nav .navlabel { display: none; } }
 header.top .who { color: #cfd6e4; font-size: 13px; display: flex; gap: 10px; align-items: center; }
 header.top .who button { background: none; border: 1px solid #3a4a6b; color: #cfd6e4; border-radius: 6px; padding: 3px 8px; cursor: pointer; }
 main { max-width: 1240px; margin: 0 auto; padding: 24px; }

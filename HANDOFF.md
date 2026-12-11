@@ -31,6 +31,7 @@ Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS.
 | Bank → Tally: every e-statement line stored (`acc_bank_txns`), ledger per line, TallyPrime "Accounting Voucher" Excel export | ✅ built 11 Dec; waiting for Dinesh's Tally ledger list |
 | n8n workflow `LjP2DsxkXJ5XJi5v` posts each real statement to `/api/bank/statement` (nodes "Real Statement?" → "Send to Accounts OS", errors don't stop the sheet path) | ✅ published 11 Dec |
 | Statements 30 Nov – 10 Dec backfilled into `acc_bank_txns`, all days add up | ✅ 11 Dec |
+| **The Stubborn Baker (TSB)**: second business (migration 0006), own nav section, Bank → Tally at `/tsb/bank` | ✅ built 11 Dec; waiting for which inbox TSB's YES Bank statements reach, and TSB's Tally ledger list |
 
 ## Open questions
 - "INVOICE" vs "TAX INVOICE" title: check with the CA. It's `acc_entities.invoice_title`.
@@ -97,4 +98,11 @@ Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS.
   - **Wired up (11 Dec, later).** n8n now posts each statement's text to Accounts OS as a parallel branch. `BANK_INGEST_TOKEN` was rotated (the value is in Vercel and in the n8n node header; keep them equal if either is changed). Redeployed so the new value is live.
   - **Backfill.** 30 Nov – 10 Dec statements were taken from n8n executions 13477–14686 and posted to the endpoint. 11 statements, every one balances (opening + deposits − withdrawals = closing, and each opening = previous closing).
   - **Parser fix.** ACH and tax (CBDT) debits print their reference in the Cheque/Reference column on the amounts line. That code is now the voucher reference, not part of the narration. Test added to `scripts/test-statement.ts`.
+- **11 Dec 2026: The Stubborn Baker (migration 0006).** Tanay's sister's business, same office; Dinesh keeps its books in a separate Tally company. Only Bank → Tally for now; no credits sheet, no billing.
+  - `acc_entities` row `TSB`, with `modules = {bank}`. GSTIN is nullable now, and TSB's isn't on file. New per-business columns: `tally_receipt_type` / `tally_payment_type` (TSB: "Receipt" / "Payment"; FTG keeps "Bank Receipt" / "Bank Payment"). TSB's bank ledger is "YES Bank".
+  - Two starting rules come from Dinesh's TSB sample (`Tally_TSB_Voucher_format.xlsx`): Google Pay collections (GOOGLEINDIADIGITALSERVICES) → "URP Customers - Direct Sales"; "Tanvi Kotak CC6031" → "KOTAK CREDIT CARD -Xxxx5418/6031".
+  - Bank code is per business now: `loadLines(code, …)`, `exportTally(code, …)`, `/api/tally/export?e=TSB`, and `importLedgersAction(…, code)`. `setLedger` takes the business from the line itself. The page is the shared `src/app/bank/view.tsx`, used by `/bank` (FTG) and `/tsb/bank`.
+  - **Statement routing.** `/api/bank/statement` accepts an optional `entity` (e.g. "TSB"). Without it, the business is found from the "Account No:" on the statement. When `entity` is given, the account number on the statement must match that business. A business's first statement fills in its `bank_account`.
+  - Dinesh's TSB sample has amounts as text ("17,302.00"). We write numbers, as in FTG's sample. Tally reads both; switch only if his import complains.
+  - **To go live:** Tanay to say which mailbox gets TSB's YES Bank e-statements, and the PDF password if it differs. Then add an n8n route (or extend the Apps Script) that POSTs the text with `entity: "TSB"`. Dinesh to paste TSB's ledger list on `/tsb/bank`.
 

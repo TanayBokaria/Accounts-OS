@@ -9,18 +9,21 @@ type L = { id: string; date: string; description: string; utr: string; counterpa
 
 const SRC: Record<string, string> = { manual: 'chosen', rule: 'remembered', sheet: 'bank sheet', member: 'member' };
 
-export default function BankLines({ lines, options, canWrite }: { lines: L[]; options: string[]; canWrite: boolean }) {
+type Types = { in: string; out: string };
+
+export default function BankLines({ lines, options, canWrite, types }: { lines: L[]; options: string[]; canWrite: boolean; types: Types }) {
   if (!lines.length) return <div className="card muted">No bank lines for these dates.</div>;
   return (
     <table className="t">
       <thead><tr><th>Date</th><th>Bank narration</th><th>Voucher no.</th><th className="n">In</th><th className="n">Out</th><th style={{ width: 380 }}>Tally ledger</th></tr></thead>
-      <tbody>{lines.map(l => <Row key={l.id} l={l} options={options} canWrite={canWrite} />)}</tbody>
+      <tbody>{lines.map(l => <Row key={l.id} l={l} canWrite={canWrite} types={types} />)}</tbody>
       <datalist id="ledgers">{options.map(o => <option key={o} value={o} />)}</datalist>
     </table>
   );
 }
 
-function Row({ l, options, canWrite }: { l: L; options: string[]; canWrite: boolean }) {
+function Row({ l, canWrite, types }: { l: L; canWrite: boolean; types: Types }) {
+  const usual = l.deposit > 0 ? types.in : types.out;
   const router = useRouter();
   const [busy, start] = useTransition();
   const [edit, setEdit] = useState(!l.ledger && !l.exportedAt);
@@ -30,7 +33,7 @@ function Row({ l, options, canWrite }: { l: L; options: string[]; canWrite: bool
   const [key, setKey] = useState(suggestRuleText(l));
   const [msg, setMsg] = useState('');
   const save = () => start(async () => {
-    const r = await setLedgerAction(l.id, ledger, remember ? { text: key, direction: l.deposit > 0 ? 'in' : 'out' } : null, vtype !== (l.deposit > 0 ? 'Bank Receipt' : 'Bank Payment') ? vtype : null);
+    const r = await setLedgerAction(l.id, ledger, remember ? { text: key, direction: l.deposit > 0 ? 'in' : 'out' } : null, vtype !== usual ? vtype : null);
     setMsg(r.ok ? '' : r.error); if (r.ok) { setEdit(false); router.refresh(); }
   });
   return (
@@ -44,7 +47,7 @@ function Row({ l, options, canWrite }: { l: L; options: string[]; canWrite: bool
         {!edit ? (
           <>
             <b>{l.ledger || '—'}</b> {l.source && <span className="small muted">({SRC[l.source]})</span>}
-            {l.vtype !== (l.deposit > 0 ? 'Bank Receipt' : 'Bank Payment') && <span className="pill draft" style={{ marginLeft: 6 }}>{l.vtype}</span>}
+            {l.vtype !== usual && <span className="pill draft" style={{ marginLeft: 6 }}>{l.vtype}</span>}
             {l.warn && <span className="flag warn">{l.warn}</span>}
             {l.exportedAt ? <div className="small muted">exported {new Date(l.exportedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' })}</div>
               : canWrite && <button className="btn sm" style={{ marginLeft: 6 }} onClick={() => setEdit(true)}>Change</button>}
@@ -54,7 +57,7 @@ function Row({ l, options, canWrite }: { l: L; options: string[]; canWrite: bool
             {l.why && <div className="small muted">{l.why}</div>}
             <input list="ledgers" style={{ width: '100%' }} placeholder="Type or pick the Tally ledger" value={ledger} onChange={e => setLedger(e.target.value)} />
             <div className="row small" style={{ marginTop: 4 }}>
-              <select value={vtype} onChange={e => setVtype(e.target.value)}><option>Bank Receipt</option><option>Bank Payment</option><option>Contra</option><option>Journal</option></select>
+              <select value={vtype} onChange={e => setVtype(e.target.value)}>{[...new Set([types.in, types.out, 'Contra', 'Journal', vtype])].map(v => <option key={v}>{v}</option>)}</select>
               <label className="row"><input type="checkbox" checked={remember} onChange={e => setRemember(e.target.checked)} /> remember for lines containing</label>
               {remember && <input value={key} onChange={e => setKey(e.target.value)} style={{ width: 150 }} />}
             </div>
