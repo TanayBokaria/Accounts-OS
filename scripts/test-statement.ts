@@ -1,0 +1,97 @@
+// Statement parser tests against real YES Bank daily e-statement text (5 and 10 Dec 2026, from n8n).
+import { parseStatement, checkStatement } from '../src/lib/statement';
+const head = 'YOUR ACCOUNT STATEMENT FROM 05-Dec-2026 TO 05-Dec-2026\nTransaction\nDate \nValue Date Description \nCheque\nNo/Reference No \nDeposits Withdrawals Running Balance\n';
+const dec5 = head + `05-Dec-2026 05-Dec-2026 B/F 5,84,460.43
+05-Dec-2026 05-Dec-2026
+NEFT Cr-HDFC0000001-AE TALENT
+BRIDGE PRIVATE L-Find the Gap-H
+DFCH01450986390
+1,18,000.00 0.00 7,02,460.43
+05-Dec-2026 05-Dec-2026
+IMPS/NA/XXXX9855/RRN:6339547
+08262/805159610512000001/STATE
+BANK OF INDIA/Ajhodi Yadav/Sal
+ary Adv Dec26
+0.00 5,000.00 6,97,460.43
+05-Dec-2026 05-Dec-2026
+NEFT Cr-HDFC0000001-88 ACADE
+MICS INDIA PRIVAT-FIND THE G
+AP-HDFCH01451177841
+28,080.00 0.00 7,25,540.43
+05-Dec-2026 05-Dec-2026
+NEFT Cr-ICIC0SF0002-INSTASPACE
+S REALTECH PRIV-Find the Gap-IN
+42633959486414
+7,560.00 0.00 7,33,100.43
+05-Dec-2026 05-Dec-2026
+NEFT Cr-HDFC0000001-ILLUM STR
+ATEGIC PARTNERS -Find The Gap-
+HDFCH01451826057
+8,850.00 0.00 7,41,950.43
+05-Dec-2026 05-Dec-2026
+IMPS/Capestone Analytics And Risk
+Advisory/XXX8954/RRN:633915151
+367/CITY UNION BANK LIMITED
+84,960.00 0.00 8,26,910.43
+Page 1 of 2
+
+Say "Hi" on +91 82912 01200 for
+WhatsApp Banking
+Transaction
+Date 
+Value Date Description 
+Cheque
+No/Reference No 
+Deposits Withdrawals Running Balance
+05-Dec-2026 05-Dec-2026
+NEFT Cr-ICIC0SF0002-VICTUALS V
+ENTURES LLP-FIND THE GAP-IN4
+2633959802002
+4,500.00 0.00 8,31,410.43
+05-Dec-2026 05-Dec-2026
+NEFT Cr-IDFB0080123-ACTIFYD IN
+NOVATIONS PRIVA-FIND THE GA
+P-IDFB6339M3159746
+28,320.00 0.00 8,59,730.43
+Opening Balance: 5,84,460.43 Total Deposits: 2,80,270.00 Total Withdrawals: 5,000.00 Closing Balance: 8,59,730.43
+Mandatory disclaimer`;
+const dec10 = head.replace(/05-Dec/g, '10-Dec') + `10-Dec-2026 10-Dec-2026 B/F 8,61,356.43
+10-Dec-2026 10-Dec-2026
+IMPS/NA/XXXX2091/RRN:6344578
+71167/999290871012000001/KOTAK
+MAHINDRA BANK LIMITED/PRA
+SHANT BOKARIA/Prashant Kotak
+CC2091
+0.00 1,00,277.85 7,61,078.58
+10-Dec-2026 10-Dec-2026
+NEFT Cr-ICIC0SF0002-MAHARSHI
+TECH SOLUTIONS I-FINDTHEGAP
+-IN42634455859026
+9,720.00 0.00 7,70,798.58
+Opening Balance: 8,61,356.43 Total Deposits: 9,720.00 Total Withdrawals: 1,00,277.85 Closing Balance: 7,70,798.58`;
+let fail = 0;
+const eq = (a: unknown, b: unknown, m: string) => { const ok = JSON.stringify(a) === JSON.stringify(b); if (!ok) { fail++; console.error('FAIL', m, JSON.stringify(a), '!=', JSON.stringify(b)); } else console.log('ok ', m); };
+const s5 = parseStatement(dec5);
+eq(s5.txns.length, 8, '5 Dec: 8 transactions (page break skipped)');
+eq(checkStatement(s5), [], '5 Dec adds up');
+eq([s5.period_from, s5.opening, s5.closing], ['2026-12-05', 584460.43, 859730.43], '5 Dec period and balances');
+eq(s5.txns.map(t => t.utr), ['HDFCH01450986390', '633954708262', 'HDFCH01451177841', 'IN42633959486414', 'HDFCH01451826057', '633915151367', 'IN42633959802002', 'IDFB6339M3159746'], '5 Dec UTRs');
+eq(s5.txns[0].description, 'NEFT Cr-HDFC0000001-AE TALENTBRIDGE PRIVATE L-Find the Gap-HDFCH01450986390', 'narration joined like the netbanking one');
+eq(s5.txns.map(t => t.counterparty), ['AE TALENTBRIDGE PRIVATE L', 'Ajhodi Yadav', '88 ACADEMICS INDIA PRIVAT', 'INSTASPACES REALTECH PRIV', 'ILLUM STRATEGIC PARTNERS', 'Capestone Analytics And Risk Advisory', 'VICTUALS VENTURES LLP', 'ACTIFYD INNOVATIONS PRIVA'], '5 Dec counterparties');
+eq([s5.txns[1].deposit, s5.txns[1].withdrawal], [0, 5000], 'payment out');
+const s10 = parseStatement(dec10);
+eq(checkStatement(s10), [], '10 Dec adds up');
+eq(s10.txns.map(t => [t.utr, t.counterparty]), [['634457871167', 'PRASHANT BOKARIA'], ['IN42634455859026', 'MAHARSHITECH SOLUTIONS I']], '10 Dec UTR and payee (a wrap between two capitalised words cannot be told from a mid-word wrap; matching ignores spaces)');
+process.exitCode = fail ? 1 : 0;
+
+// Tally file: AE Talentbridge receipt + salary advance payment, as in Dinesh's sample
+import { resolve, voucherRows } from '../src/lib/tally';
+import { buildXlsx } from '../src/lib/xlsx';
+import fs from 'fs';
+const txns = s5.txns.slice(0, 2).map((t, i) => ({ id: String(i), txn_date: t.date, line_no: t.line_no, description: t.description, utr: t.utr, counterparty: t.counterparty, deposit: t.deposit, withdrawal: t.withdrawal, balance: t.balance, ledger: null, voucher_type: null, exported_at: null, exported_by: null, exported_ledger: null }));
+const res = resolve(txns, [{ id: 'r', match_text: 'Ajhodi Yadav', direction: 'out', ledger: 'Jadhav Salary Advance', voucher_type: null }],
+  [{ date: '2026-12-05', amount: 118000, particulars: 'AE TALENTBRIDGE PVT LTD' }], () => null, new Set());
+eq(res.map(r => [r.useLedger, r.source, r.vtype, r.voucherNo]), [['AE TALENTBRIDGE PVT LTD', 'sheet', 'Bank Receipt', 'HDFCH01450986390'], ['Jadhav Salary Advance', 'rule', 'Bank Payment', '633954708262']], 'ledgers from bank sheet and a remembered rule');
+const rows = voucherRows(res, 'Yes Bank Acc No: 000563700001108');
+eq(rows.slice(1).map(r => [r[1], r[5], r[6], r[7]]), [['Bank Receipt', 'AE TALENTBRIDGE PVT LTD', 118000, 'Cr'], [null, 'Yes Bank Acc No: 000563700001108', 118000, 'Dr'], ['Bank Payment', 'Jadhav Salary Advance', 5000, 'Dr'], [null, 'Yes Bank Acc No: 000563700001108', 5000, 'Cr']], 'two rows per voucher, Dr/Cr like the sample');
+fs.writeFileSync(process.env.OUT || '/dev/null', buildXlsx('Accounting Voucher', rows));

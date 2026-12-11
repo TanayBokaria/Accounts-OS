@@ -19,7 +19,7 @@ const STOP = new Set(['PVT', 'PRIVATE', 'LTD', 'LIMITED', 'LLP', 'INDIA', 'THE',
 const tokens = (s: string) => s.toUpperCase().split(/[^A-Z0-9]+/).filter(t => t.length >= 4 && !STOP.has(t));
 
 /** Reads the current and previous month blocks of the sheet (newest month is leftmost). */
-export function parseSheet(rows: string[][]): Receipt[] {
+export function parseSheet(rows: string[][], all = false): Receipt[] {
   const out: Receipt[] = [];
   const seen = new Map<string, number>();
   // A block starts wherever a cell says "Date" with "Particulars" next to it. Blocks don't all start on
@@ -40,7 +40,7 @@ export function parseSheet(rows: string[][]): Receipt[] {
       const particulars = (row[col + 1] || '').trim();
       if (/^total$/i.test(particulars)) break;
       const coworking = num(row[col + 3]);
-      if (!particulars || coworking <= 0) continue;           // only co-working receipts (PFC, deposits, other income are not invoices here)
+      if (!particulars || (!all && coworking <= 0)) continue; // only co-working receipts (PFC, deposits, other income are not invoices here) unless all
       const m = (row[col] || '').trim().match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/);
       if (!m) continue;
       let [d, mo] = [Number(m[1]), Number(m[2])];
@@ -49,6 +49,7 @@ export function parseSheet(rows: string[][]): Receipt[] {
       const date = `${m[3]}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
       if (yr && m[3] !== yr && mi >= 0) continue;
       const amount = num(row[col + 2]) || coworking;
+      if (all && amount <= 0) continue;
       const base = `${date}|${amount}`;
       const n = (seen.get(base) || 0) + 1; seen.set(base, n);
       const remarks = (row[col + 9] || '').trim();
@@ -67,6 +68,18 @@ export function matchMember(particulars: string, members: Member[]): Member | nu
   const pt = tokens(particulars);
   const tok = members.filter(m => tokens([m.name, m.short_name || '', ...m.bank_names].join(' ')).some(t => pt.includes(t)));
   return tok.length === 1 ? tok[0] : null;
+}
+
+/** The current FY's Bank Recd tab, as the accounts mailbox sees it. */
+export async function readBankSheetRows(entity: Entity & { bank_sheet_id: string | null }): Promise<string[][]> {
+  if (!entity.bank_sheet_id || !entity.sender_email) throw new Error('No bank sheet set up');
+  const token = await accessTokenFor(entity.sender_email);
+  const tab = `Bank Recd - ${fyOf(todayIST())}`;
+  const url = `https://sheets.googleapis.com/v4/spreadsheets/${entity.bank_sheet_id}/values/${encodeURIComponent(`'${tab}'!A1:AZ250`)}?valueRenderOption=FORMATTED_VALUE`;
+  const r = await fetch(url, { headers: { authorization: `Bearer ${token}` }, cache: 'no-store' });
+  const j = await r.json();
+  if (!r.ok) throw new Error(`Could not read the bank sheet (${j.error?.message || r.status}). Reconnect the mailbox in Settings.`);
+  return j.values || [];
 }
 
 export async function syncBankSheet(entity: Entity & { bank_sheet_id: string | null }, actor: string) {

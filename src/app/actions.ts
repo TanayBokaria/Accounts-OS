@@ -195,3 +195,25 @@ export async function assignReceiptAction(paymentId: string, invoiceId: string |
     return invoiceId === 'ignore' ? 'Set aside' : invoiceId ? 'Matched' : 'Unmatched';
   });
 }
+
+// ---------- Bank lines → Tally ----------
+export async function setLedgerAction(id: string, ledger: string, remember: { text: string; direction: 'in' | 'out' | 'any' } | null, voucherType: string | null): Promise<Result> {
+  const u = await requireUser(true);
+  return wrap(async () => { const { setLedger } = await import('@/lib/bank'); await setLedger(id, ledger, u.email, remember, voucherType); return remember ? `Saved, and remembered for lines containing "${remember.text}"` : 'Saved'; });
+}
+
+/** Dinesh pastes the ledger names from Tally's List of Accounts (one per line, optionally "name<TAB>group"). */
+export async function importLedgersAction(text: string, replace: boolean): Promise<Result> {
+  const u = await requireUser(true);
+  return wrap(async () => {
+    const ent = await inv.getEntity();
+    const rows = text.split(/\r?\n/).map(l => l.split('\t')).map(([n, g]) => ({ name: (n || '').trim(), ledger_group: (g || '').trim() || null }))
+      .filter(r => r.name && !/^(particulars|name|ledger name|list of ledgers)$/i.test(r.name));
+    if (!rows.length) throw new Error('Paste at least one ledger name');
+    if (replace) must(await db().from('acc_tally_ledgers').delete().eq('entity_id', ent.id), 'clear ledgers');
+    const uniq = [...new Map(rows.map(r => [r.name, r])).values()];
+    must(await db().from('acc_tally_ledgers').upsert(uniq.map(r => ({ entity_id: ent.id, ...r })), { onConflict: 'entity_id,name' }), 'ledgers');
+    await audit(u.email, 'tally.ledgers', 'entity', ent.id, { count: uniq.length, replace });
+    return `${uniq.length} ledgers saved`;
+  });
+}

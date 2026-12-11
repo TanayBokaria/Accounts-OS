@@ -29,6 +29,8 @@ Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS.
 | January dry run, sent to Tanay only, compared with Dinesh's way | ⏳ late Dec |
 | Go live: January invoices from the tool | 🎯 1 Jan 2027 |
 
+| Bank → Tally: every e-statement line stored (`acc_bank_txns`), ledger per line, TallyPrime "Accounting Voucher" Excel export | ✅ built 11 Dec; waiting for Dinesh's Tally ledger list |
+
 ## Open questions
 - "INVOICE" vs "TAX INVOICE" title: check with the CA. It's `acc_entities.invoice_title`.
 - Is Instaspaces / Pegasus (₹7,000, FTG/339) billed every month?
@@ -83,3 +85,11 @@ Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS.
   - The sheet is now read at most once a minute (was 10) whenever home or Dues is opened, or the tab's 5-minute refresh runs. So there is effectively no lag once ftgaccounts is connected.
   - **First live sync failed.** Older month blocks in the sheet have their "Date | Particulars" header one row higher, so the parser picked the Oct/Sep blocks. Fixed: each block's header is found on its own row.
   - **Sync now works.** 18:20 run: all 22 December receipts in the sheet match the recorded ones, nothing missing. 13 invoices due, ₹2,46,924.
+- **11 Dec 2026: Bank → Tally (migration 0005, `src/lib/statement.ts`, `tally.ts`, `bank.ts`, `xlsx.ts`, page `/bank`).**
+  - **Statement capture.** The n8n FTG workflow posts each e-statement's text to `/api/bank/statement` (header `x-ingest-token` = env `BANK_INGEST_TOKEN`). The parser keeps every credit and payment.
+    - UTR/RRN comes from the narration: the e-statement's "Reference No" column is empty, and the YES… ids exist only in netbanking downloads. Tanay OK'd UTRs as voucher numbers.
+    - Each day is checked: opening + deposits − withdrawals = closing. Gaps between statements are flagged on the page.
+  - **Ledger per line:** Dinesh's own pick, then a remembered rule, then (for money in) the Bank Recd sheet's name for that date and amount, which is Dinesh's Tally ledger name.
+  - **Export.** Tally's Accounting Voucher format, two rows per voucher (party then `Yes Bank Acc No: 000563700001108`), Bank Receipt / Bank Payment / Contra / Journal. Lines are marked exported; "Download again" is for re-imports.
+  - **Ledger list.** Dinesh's Tally ledger list is pasted on `/bank`. Names not on it are flagged.
+  - **Next:** TDS split inside receipts (decision pending with the CA), bill-wise "Agst Ref", and a monthly Sales-voucher export.
