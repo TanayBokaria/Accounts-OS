@@ -28,8 +28,9 @@ Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS.
 | Bank receipts sync from the "Bank Recd" sheet (on page open if older than 10 min, daily cron 11:00 IST, Sync now button) | ✅ built; starts once ftgaccounts is connected |
 | January dry run, sent to Tanay only, compared with Dinesh's way | ⏳ late Dec |
 | Go live: January invoices from the tool | 🎯 1 Jan 2027 |
-
 | Bank → Tally: every e-statement line stored (`acc_bank_txns`), ledger per line, TallyPrime "Accounting Voucher" Excel export | ✅ built 11 Dec; waiting for Dinesh's Tally ledger list |
+| n8n workflow `LjP2DsxkXJ5XJi5v` posts each real statement to `/api/bank/statement` (nodes "Real Statement?" → "Send to Accounts OS", errors don't stop the sheet path) | ✅ published 11 Dec |
+| Statements 30 Nov – 10 Dec backfilled into `acc_bank_txns`, all days add up | ✅ 11 Dec |
 
 ## Open questions
 - "INVOICE" vs "TAX INVOICE" title: check with the CA. It's `acc_entities.invoice_title`.
@@ -93,3 +94,7 @@ Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS.
   - **Export.** Tally's Accounting Voucher format, two rows per voucher (party then `Yes Bank Acc No: 000563700001108`), Bank Receipt / Bank Payment / Contra / Journal. Lines are marked exported; "Download again" is for re-imports.
   - **Ledger list.** Dinesh's Tally ledger list is pasted on `/bank`. Names not on it are flagged.
   - **Next:** TDS split inside receipts (decision pending with the CA), bill-wise "Agst Ref", and a monthly Sales-voucher export.
+  - **Wired up (11 Dec, later).** n8n now posts each statement's text to Accounts OS as a parallel branch. `BANK_INGEST_TOKEN` was rotated (the value is in Vercel and in the n8n node header; keep them equal if either is changed). Redeployed so the new value is live.
+  - **Backfill.** 30 Nov – 10 Dec statements were taken from n8n executions 13477–14686 and posted to the endpoint. 11 statements, every one balances (opening + deposits − withdrawals = closing, and each opening = previous closing).
+  - **Parser fix.** ACH and tax (CBDT) debits print their reference in the Cheque/Reference column on the amounts line. That code is now the voucher reference, not part of the narration. Test added to `scripts/test-statement.ts`.
+
