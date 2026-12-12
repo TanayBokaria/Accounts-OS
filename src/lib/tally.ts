@@ -27,6 +27,11 @@ export const voucherNo = (t: Pick<BankTxn, 'utr' | 'txn_date' | 'line_no'>) => t
 export function resolve(txns: BankTxn[], rules: Rule[], sheet: SheetRow[], memberLedger: (sheetName: string) => string | null, known: Set<string>,
   types: { in: string; out: string } = { in: 'Bank Receipt', out: 'Bank Payment' }): Resolved[] {
   const used = new Set<number>();
+  // A name that differs from a Tally ledger only in case, spaces or punctuation becomes Tally's exact spelling
+  // (e.g. sheet "Ava Ananta Capital" → Tally "Ava Ananta Capital,"). Only when exactly one ledger matches.
+  const byKey = new Map<string, string | null>();
+  for (const k of known) { const c = compact(k); byKey.set(c, byKey.has(c) ? null : k); }
+  const snap = (n: string) => (known.has(n) ? n : byKey.get(compact(n)) || n);
   const sorted = [...rules].sort((a, b) => b.match_text.length - a.match_text.length); // most specific first
   return txns.map(t => {
     const dir = t.deposit > 0 ? 'in' : 'out';
@@ -43,7 +48,7 @@ export function resolve(txns: BankTxn[], rules: Rule[], sheet: SheetRow[], membe
         used.add(i);
         const name = sheet[i].particulars;
         if (/fill in payer|^CHECK:/i.test(name)) why = `bank sheet says "${name}" — payer not filled in yet`;
-        else { const m = memberLedger(name); useLedger = m || name; source = m ? 'member' : 'sheet'; why = `bank sheet: ${name}`; }
+        else { const m = memberLedger(name); useLedger = snap(m || name); source = m ? 'member' : 'sheet'; why = `bank sheet: ${name}`; }
       }
     }
     const vtype = t.voucher_type || (dir === 'in' ? types.in : types.out);  // each Tally company names these its own way

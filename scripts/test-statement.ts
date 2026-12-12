@@ -161,3 +161,12 @@ Opening Balance: 1,00,000.00 Total Deposits: 17,302.00 Total Withdrawals: 84,393
   assert(JSON.stringify(pick(rows[4])) === JSON.stringify([null, null, 'YES Bank', 84393.96, 'Cr']), 'TSB payment bank row');
   console.log('ok  TSB: Receipt/Payment, YES Bank ledger, rules from Dinesh\'s sample');
 }
+
+// Names from the bank sheet snap to Tally's exact spelling when they differ only in case/punctuation.
+{
+  const assert = (c: boolean, m: string) => { if (!c) { console.error('FAIL', m); process.exit(1); } };
+  const t = { id: '1', txn_date: '2026-12-02', line_no: 1, description: 'NEFT Cr-HDFC0000001-AVA ANANTA CAPITAL-FIND THE GAP-HDFCH01443186786', utr: 'HDFCH01443186786', counterparty: 'AVA ANANTA CAPITAL', deposit: 35400, withdrawal: 0, balance: 0, ledger: null, voucher_type: null, exported_at: null, exported_by: null, exported_ledger: null };
+  const [r] = resolve([t], [], [{ date: '2026-12-02', amount: 35400, particulars: 'AVA Ananta Capital' }], () => null, new Set(['Ava Ananta Capital,', 'Yes Bank Acc No: 000563700001108']));
+  assert(r.useLedger === 'Ava Ananta Capital,' && !r.warn, 'snap ' + r.useLedger);
+  console.log('ok  sheet names snap to the exact Tally ledger');
+}

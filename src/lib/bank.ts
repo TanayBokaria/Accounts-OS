@@ -61,8 +61,8 @@ export async function ingestStatement(fileName: string, text: string, actor = 'b
 async function context(e: Ent) {
   const rules = must(await db().from('acc_ledger_rules').select('id,match_text,direction,ledger,voucher_type').eq('entity_id', e.id), 'rules') as Rule[];
   const known = new Set((must(await db().from('acc_tally_ledgers').select('name').eq('entity_id', e.id), 'ledgers') as { name: string }[]).map(l => l.name));
-  const members = must(await db().from('acc_members').select('tally_ledger,bank_names').eq('entity_id', e.id).not('tally_ledger', 'is', null), 'members') as { tally_ledger: string; bank_names: string[] }[];
-  const memberLedger = (name: string) => members.find(m => m.bank_names.some(b => compact(b) === compact(name)))?.tally_ledger || null;
+  const members = must(await db().from('acc_members').select('name,tally_ledger,bank_names').eq('entity_id', e.id).not('tally_ledger', 'is', null), 'members') as { name: string; tally_ledger: string; bank_names: string[] }[];
+  const memberLedger = (name: string) => members.find(m => [m.name, ...m.bank_names].some(b => compact(b) === compact(name)))?.tally_ledger || null;
   let sheet: SheetRow[] = [], sheetError: string | null = null;
   if (e.bank_sheet_id) {
     try { sheet = parseSheet(await readBankSheetRows(e), true).map(r => ({ date: r.date, amount: r.amount, particulars: r.particulars })); }
