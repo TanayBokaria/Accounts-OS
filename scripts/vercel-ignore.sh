@@ -1,15 +1,16 @@
 #!/bin/bash
 # Vercel "Ignored Build Step" (cost gate). Exit 0 = skip the build, exit 1 = build.
 # Set up 12 Dec 2026 to cut Vercel build costs. Rules (see DEPLOY_RULES in CLAUDE.md):
-#   - "[deploy]" in the commit message always builds.
-#   - "[skip deploy]" in the commit message never builds (the change ships with the next deploy).
-#   - Branch (preview) pushes build only with "[preview]" in the commit message.
+#   Markers count only in the FIRST LINE of the commit message (so explaining them in the body is safe):
+#   - "[skip deploy]" never builds (the change ships with the next deploy).
+#   - "[force deploy]" always builds.
+#   - Branch (preview) pushes build only with "[preview]" in the first line.
 #   - Otherwise build only if something that ships changed since the last deployment:
 #     *.md, docs/, tests/, test/ and any folders passed as arguments never count.
 # Paths are relative to the Vercel project's folder (the command runs there).
-msg="$VERCEL_GIT_COMMIT_MESSAGE"
-case "$msg" in *"[deploy]"*) echo "Build: [deploy] in commit message"; exit 1;; esac
-case "$msg" in *"[skip deploy]"*) echo "Skip: [skip deploy] in commit message"; exit 0;; esac
+msg="${VERCEL_GIT_COMMIT_MESSAGE%%$'\n'*}"
+case "$msg" in *"[skip deploy]"*) echo "Skip: [skip deploy] in commit subject"; exit 0;; esac
+case "$msg" in *"[force deploy]"*) echo "Build: [force deploy] in commit subject"; exit 1;; esac
 if [ "$VERCEL_ENV" = "preview" ]; then
   case "$msg" in *"[preview]"*) ;; *) echo "Skip: branch push without [preview]"; exit 0;; esac
 fi
