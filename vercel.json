@@ -12,5 +12,5 @@
   "regions": [
     "bom1"
   ],
-  "ignoreCommand": "bash scripts/vercel-ignore.sh supabase/migrations"
+  "ignoreCommand": "bash scripts/vercel-ignore.sh supabase/migrations scripts"
 }
