@@ -29,3 +29,19 @@ Start every session by reading `HANDOFF.md`, and update its Status and Log befor
 ## Related automations (outside this repo)
 - Bank credits: Apps Script in tanay@findthegap.in + n8n workflow fill the "Bank Recd - 26-27" sheet daily from YES Bank e-statements. Accounts OS reads that sheet (`src/lib/banksync.ts`) to mark invoices paid — the sheet stays the source of truth.
 - Dues check: scheduled Claude task every 5 days; to be switched to read the Accounts OS register.
+
+## Vercel deploy rules (cost savings, set by Tanay 12 Dec 2026 — follow in every session, no need to be asked)
+
+Every Vercel build costs money (build CPU minutes are the biggest line on the bill), so:
+
+- **Batch your work.** Commit as often as you like, but push once when a piece of work is finished and tested — not after every small fix. One push = at most one build per project.
+- **The build gate** (`scripts/vercel-ignore.sh`, the `ignoreCommand` in `vercel.json`) decides on Vercel whether a push builds:
+  - only `*.md`, `docs/`, `tests/`, `test/` (and the extra folders named in `ignoreCommand`, e.g. `migrations`) changed since the last deployment → **no build**;
+  - `[skip deploy]` in the commit message → no build (the change goes live with the next build);
+  - `[deploy]` in the commit message → always builds (use only to force a redeploy);
+  - pushes to any branch other than `main` (previews) build **only** with `[preview]` in the commit message. Test on a preview only when a change is risky; otherwise test locally.
+- Use `[skip deploy]` for handoff/notes-only or test-only commits that touch other files, and for intermediate pushes when more commits are coming soon.
+- **Do not add new serverless function files** (a new file directly under `api/` in a Vite/static project) unless there is no other way — each one is packaged separately on every build and stored for every deployment. Add new endpoints as a new route inside an existing function (a `view`/`action` parameter or the app's router).
+- Never weaken or remove the build gate, never set a project's build machine above the current setting, and never turn previews back on for every branch without Tanay's OK.
+- After a push that should deploy, check the deployment reached READY (Vercel MCP `list_deployments`); if the gate skipped something that should be live, push again with `[deploy]` in the message.
+- Old deployments are cleaned up by the retention policy set in each Vercel project (Settings → Build and Deployment → Deployment Retention). Don't change it, and roll back only to recent deployments.
