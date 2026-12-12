@@ -1,15 +1,36 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { ingestStatement } from '@/lib/bank';
+import { audit, db, must } from '@/lib/db';
+import { getEntity } from '@/lib/invoices';
 
 export const runtime = 'nodejs';
 
-// Called by the morning bank automation (n8n) with the text of each YES Bank e-statement.
-// Optional "entity" (FTG, TSB…); otherwise the business is found from the account number on the statement.
+// Machine-to-machine bank inputs, all behind the x-ingest-token key (kept in one function to save Vercel build cost):
+//  POST                    { fileName, text, entity? }  — the morning bank automation (n8n) sends each YES Bank e-statement's text.
+//                          Without "entity" (FTG, TSB…) the business is found from the account number on the statement.
+//  POST ?action=ledgers    { entity, source?, ledgers: [{ name, group }] } — replaces a business's Tally ledger list
+//                          (Dinesh's "List of Ledgers" export).
 export async function POST(req: NextRequest) {
   const token = process.env.BANK_INGEST_TOKEN;
   if (!token || req.headers.get('x-ingest-token') !== token) return NextResponse.json({ error: 'unauthorised' }, { status: 401 });
-  const b = await req.json().catch(() => null) as { fileName?: string; text?: string; entity?: string } | null;
-  if (!b?.text || !b.fileName) return NextResponse.json({ error: 'fileName and text are required' }, { status: 400 });
-  try { return NextResponse.json(await ingestStatement(b.fileName, b.text, 'bank automation', b.entity)); }
-  catch (e) { return NextResponse.json({ error: (e as Error).message }, { status: 500 }); }
+  const body = await req.json().catch(() => null);
+  try {
+    if (req.nextUrl.searchParams.get('action') === 'ledgers') return NextResponse.json(await loadLedgers(body));
+    const b = body as { fileName?: string; text?: string; entity?: string } | null;
+    if (!b?.text || !b.fileName) return NextResponse.json({ error: 'fileName and text are required' }, { status: 400 });
+    return NextResponse.json(await ingestStatement(b.fileName, b.text, 'bank automation', b.entity));
+  } catch (e) { return NextResponse.json({ error: (e as Error).message }, { status: 500 }); }
+}
+
+async function loadLedgers(b: { entity?: string; source?: string; ledgers?: { name?: string; group?: string }[] } | null) {
+  if (!b?.entity || !Array.isArray(b.ledgers) || !b.ledgers.length) throw new Error('entity and ledgers are required');
+  const e = await getEntity(b.entity.toUpperCase());
+  // Tally names never contain line breaks; Excel exports sometimes do. Collapse them, keep everything else exactly.
+  const rows = [...new Map(b.ledgers.map(l => ({ name: String(l.name || '').replace(/\s*[\r\n]+\s*/g, ' ').trim(), ledger_group: String(l.group || '').trim() || null }))
+    .filter(r => r.name).map(r => [r.name, r])).values()];
+  must(await db().from('acc_tally_ledgers').delete().eq('entity_id', e.id), 'clear ledgers');
+  for (let i = 0; i < rows.length; i += 500)
+    must(await db().from('acc_tally_ledgers').insert(rows.slice(i, i + 500).map(r => ({ entity_id: e.id, ...r }))), 'ledgers');
+  await audit('ledger upload', 'tally.ledgers', 'entity', e.id, { count: rows.length, replace: true, source: b.source || null });
+  return { entity: e.code, saved: rows.length };
 }
