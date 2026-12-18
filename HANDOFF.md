@@ -122,4 +122,17 @@ Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS.
   - **Home screen.** `app/manifest.ts`, `apple-icon.png` and `public/icon-*.png` let them "Add to Home Screen". These paths are open in the middleware.
   - **Bug fixed.** On the Bank → Tally page, the ledger `<datalist>` was inside the `<table>`, which caused a React hydration error. It is now outside the table.
   - **Tested** with Playwright at 390px (iPhone) and 820px (iPad) against a local stand-in database with generated data (kept outside the repo). No page runs off the side. Desktop at 1280px is unchanged. No console errors.
+- **18 Dec 2026: two bank credits were missing from the sheet** (found because Vaibhav Agarwal / Baseraa83 said he had paid FTG/323).
+  - **Cause:** a bug in the n8n workflow `LjP2DsxkXJ5XJi5v`, node "Build Sheet Updates", not in Accounts OS. It skips a credit as "Already in sheet" when the sheet has a row with the same amount within ±3 days. It didn't take into account that the matching row had been written for a *different* credit. Missed:
+    - Baseraa83 ₹8,260 on 16 Dec, matched against I SOL's ₹8,260 on 15 Dec;
+    - Google Pay ₹1,400 on 3 Dec, matched against Brewbean's ₹1,400 on 2 Dec.
+    - In the whole log, these were the only two "Already in sheet" skips.
+  - **Fix (published, version `c473c325`):**
+    - Before the duplicate check, every logged key from earlier runs (`YYYY-MM-DD|amount|balance`) claims its own sheet row, so only rows nobody accounts for (typed by hand) can absorb a new credit.
+    - The summary email now lists every credit skipped this way.
+    - Tested by running the node locally on the real inputs of runs 15218 (17 Dec), 13882 (4 Dec) and 15299 (18 Dec). The old code reproduces the misses; the new code writes them; the 18 Dec run is unchanged. The saved code was compared byte for byte with the tested file.
+  - **Repair:**
+    - Added the two rows to "Bank Recd - 26-27" in the automation's format, highlighted yellow with a note: row 46 "Vaibhav Agarwal" ₹8,260 (16-12) and row 47 "Brewbean Hospiitality" ₹1,400 (03-12, matched by amount; Dinesh to confirm).
+    - Added a NOTE row in "Automation - Log". The original log rows stay, and they now claim these two sheet rows.
+    - The next bank-sheet sync marks FTG/323 paid.
 
