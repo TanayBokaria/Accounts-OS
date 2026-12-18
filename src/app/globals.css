@@ -5,6 +5,7 @@
   --ok: #1f7a4d; --ok-bg: #e7f5ee; --warn: #9a6700; --warn-bg: #fff6dd; --bad: #b42318; --bad-bg: #fdecea; --info-bg: #eef3fb;
 }
 * { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
 html, body { margin: 0; padding: 0; background: var(--bg); color: var(--ink); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
 a { color: var(--navy-2); }
 header.top { background: var(--navy); color: #fff; display: flex; align-items: center; gap: 24px; padding: 0 24px; height: 54px; position: sticky; top: 0; z-index: 10; }
@@ -16,7 +17,6 @@ header.top nav a:hover, header.top nav a.on { background: var(--navy-2); color: 
 header.top nav .navsec { display: flex; align-items: center; gap: 2px; padding-right: 10px; margin-right: 6px; border-right: 1px solid var(--navy-2); }
 header.top nav .navsec:last-of-type { border-right: 0; }
 header.top nav .navlabel { color: var(--gold); font-size: 11px; text-transform: uppercase; letter-spacing: .06em; margin-right: 6px; white-space: nowrap; }
-@media (max-width: 900px) { header.top nav { overflow-x: auto; } header.top nav .navlabel { display: none; } }
 header.top .who { color: #cfd6e4; font-size: 13px; display: flex; gap: 10px; align-items: center; }
 header.top .who button { background: none; border: 1px solid #3a4a6b; color: #cfd6e4; border-radius: 6px; padding: 3px 8px; cursor: pointer; }
 main { max-width: 1240px; margin: 0 auto; padding: 24px; }
@@ -31,6 +31,7 @@ table.t { width: 100%; border-collapse: collapse; background: var(--card); }
 table.t th { text-align: left; font-size: 12px; color: var(--muted); font-weight: 600; padding: 8px 10px; border-bottom: 1px solid var(--line); background: #fafbfc; position: sticky; top: 54px; }
 table.t td { padding: 9px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
 table.t tr:hover td { background: #fbfcfe; }
+table.t td.mail { overflow-wrap: anywhere; }
 td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .pill { display: inline-block; padding: 1px 8px; border-radius: 99px; font-size: 12px; font-weight: 600; white-space: nowrap; }
 .pill.draft { background: #eef0f4; color: #475467; } .pill.approved { background: var(--info-bg); color: #1849a9; }
@@ -54,6 +55,152 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--gold-soft);
 .ok { background: var(--ok-bg); border: 1px solid #b7e1cb; color: var(--ok); border-radius: 8px; padding: 10px 12px; margin-bottom: 14px; }
 .muted { color: var(--muted); } .small { font-size: 12px; } .mono { font-family: ui-monospace, Menlo, monospace; white-space: nowrap; }
 .two { display: grid; grid-template-columns: minmax(0, 1fr) 520px; gap: 20px; align-items: start; }
+.two.even { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 iframe.pdf { width: 100%; height: 700px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
 .login { max-width: 380px; margin: 12vh auto; text-align: center; }
-@media (max-width: 900px) { .two { grid-template-columns: 1fr; } main { padding: 16px; } header.top { padding: 0 12px; gap: 12px; overflow-x: auto; } }
+@media (max-width: 900px) { .two, .two.even { grid-template-columns: 1fr; } main { padding: 16px; } header.top { padding: 0 12px; gap: 12px; } }
+
+/* ---------- Header: desktop nav vs phone menu ---------- */
+.menu-btn, .drawer, .only-m, .pdf-m { display: none; }
+.menu-btn { background: none; border: 1px solid #3a4a6b; color: #fff; border-radius: 8px; padding: 0 12px; height: 38px; font: inherit; font-weight: 600; align-items: center; gap: 8px; cursor: pointer; }
+.menu-btn .bars { display: inline-block; width: 16px; height: 2px; background: currentColor; box-shadow: 0 -5px 0 currentColor, 0 5px 0 currentColor; }
+
+/* ---------- Narrower than the full menu (phones, tablets, small laptops): Menu button ---------- */
+@media (max-width: 1100px) {
+  header.top { height: 52px; padding: 0 14px; padding-top: env(safe-area-inset-top); gap: 10px; }
+  header.top nav.desk, header.top .who { display: none; }
+  .menu-btn { display: inline-flex; margin-left: auto; }
+  .drawer { display: block; position: fixed; inset: 52px 0 0 0; background: var(--navy); overflow-y: auto; z-index: 20; padding: 8px 16px calc(24px + env(safe-area-inset-bottom)); }
+  .drawer[hidden] { display: none; }
+  .drawer .sec { margin: 14px 0 4px; color: var(--gold); font-size: 12px; text-transform: uppercase; letter-spacing: .08em; }
+  .drawer a { display: flex; align-items: center; min-height: 50px; padding: 0 14px; color: #e6eaf2; text-decoration: none; border-radius: 10px; font-size: 17px; }
+  .drawer a.on { background: var(--navy-2); color: #fff; font-weight: 600; box-shadow: inset 3px 0 0 var(--gold); }
+  .drawer .me { margin-top: 22px; padding-top: 16px; border-top: 1px solid var(--navy-2); color: #b8c2d6; display: flex; align-items: center; gap: 12px; }
+  .drawer .me button { background: none; border: 1px solid #3a4a6b; color: #e6eaf2; border-radius: 8px; padding: 9px 14px; font: inherit; }
+  body.menu-open { overflow: hidden; }
+  body.menu-open .mbar { display: none; }
+  .drawer .me form { margin-left: auto; }
+
+}
+
+/* ---------- Phones ---------- */
+@media (max-width: 760px) {
+  html, body { font-size: 15px; }
+  main { padding: 16px 14px calc(28px + env(safe-area-inset-bottom)); }
+  main:has(.mbar) { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
+  h1 { font-size: 21px; line-height: 1.25; }
+  .row > h1 { flex: 1 1 100%; }
+  .sub { font-size: 14px; }
+  .card { padding: 14px; border-radius: 12px; }
+
+  /* 16px text stops iPhones zooming in on a field; bigger targets for thumbs */
+  input, select, textarea { font-size: 16px; padding: 9px 10px; min-height: 42px; max-width: 100%; }
+  input[type=checkbox] { min-height: 0; width: 22px; height: 22px; }
+  textarea { min-height: 0; }
+  .btn { min-height: 42px; padding: 9px 14px; justify-content: center; }
+  .btn.sm { min-height: 36px; padding: 6px 12px; font-size: 13px; }
+  .row { gap: 8px; }
+  .row > label.f, .row > label.small { flex: 1 1 150px !important; }
+  .row > h1 + .spacer { display: none; }
+  .card > .row > h2 { flex: 1 1 100%; } .card > .row > h2 + .spacer { display: none; }
+  .card > .row > .btn { flex: 1 1 auto; }
+  table.t.lines textarea { min-height: 84px; }
+  label.row { flex-wrap: nowrap; align-items: flex-start; }
+  label.row > input[type=checkbox] { flex: none; margin-top: 0; }
+  .row > label.small input, .row > label.small select { display: block; width: 100%; margin-top: 3px; }
+  form.row > input, form.row > select { flex: 1 1 140px; }
+  form.row > .spacer { display: none; }
+  .hide-m { display: none !important; }
+  .only-m { display: block; }
+
+  /* stat tiles: two per row instead of one per screen */
+  .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .grid > .card.stat { margin-bottom: 0; padding: 12px; }
+  .stat .k { font-size: 11px; }
+  .stat .v { font-size: 20px; }
+
+  /* the PDF frame shows blank on phones: offer a button instead */
+  iframe.pdf { display: none; }
+  .pdf-m { display: flex; }
+
+  /* bottom action bar (approve / send) within thumb reach */
+  .mbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 15; display: flex; gap: 10px; padding: 10px 14px calc(10px + env(safe-area-inset-bottom)); background: rgba(255,255,255,.96); backdrop-filter: blur(8px); border-top: 1px solid var(--line); box-shadow: 0 -6px 20px rgba(19,32,59,.08); }
+  .mbar .btn { flex: 1; min-height: 48px; font-weight: 600; }
+
+  /* ---------- Tables become cards ---------- */
+  table.t.cards, table.t.cards tbody, table.t.cards tr, table.t.cards td { display: block; }
+  table.t.cards { background: none; }
+  table.t.cards thead { display: none; }
+  table.t.cards tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; row-gap: 4px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin-bottom: 10px; }
+  table.t.cards tr:hover td { background: none; }
+  table.t.cards td { border: 0; padding: 0; min-width: 0; }
+  table.t.cards td:empty { display: none; }
+  table.t.cards td.n { text-align: right; }
+  table.t.cards td.row { display: flex; }
+  table.t.cards td[data-label]::before { content: attr(data-label); display: block; font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+  table.t.cards td.full { grid-column: 1 / -1; }
+  table.t.cards tr.total { background: var(--navy); color: #fff; border-color: var(--navy); }
+  table.t.cards tr.total td { font-size: 16px; }
+
+  /* invoice run: member + total, number + status, what's billed, warnings, buttons */
+  table.t.runs tr { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "cb who tot" "cb inv tax" "cb bill bill" "cb chk chk" "cb act act"; }
+  table.t.runs td.cb { grid-area: cb; padding-top: 2px; } table.t.runs td.cb:empty { display: block; width: 0; }
+  table.t.runs td.who { grid-area: who; } table.t.runs td.inv { grid-area: inv; display: flex; gap: 8px; align-items: center; }
+  table.t.runs td.tot { grid-area: tot; font-size: 17px; } table.t.runs td.tax { grid-area: tax; color: var(--muted); font-size: 12px; } table.t.runs td.tax::before { content: 'taxable '; }
+  table.t.runs td.bill { grid-area: bill; margin-top: 4px; padding: 8px 10px; background: #f7f8fa; border-radius: 8px; }
+  table.t.runs td.chk { grid-area: chk; max-width: none !important; } table.t.runs td.act { grid-area: act; margin-top: 6px; }
+  table.t.runs td.act .btn { flex: 1; }
+
+  /* invoice register */
+  table.t.reg tr { grid-template-areas: "mem tot" "num st" "per paid"; }
+  table.t.reg td.mem { grid-area: mem; font-weight: 600; } table.t.reg td.tot { grid-area: tot; font-weight: 700; font-size: 16px; }
+  table.t.reg td.num { grid-area: num; } table.t.reg td.st { grid-area: st; text-align: right; } table.t.reg td.per { grid-area: per; color: var(--muted); font-size: 13px; } table.t.reg td.paid { grid-area: paid; text-align: right; }
+  table.t.reg td.date, table.t.reg td.tx, table.t.reg td.taxable { display: none; }
+
+  /* dues */
+  table.t.dues { max-width: none !important; }
+  table.t.dues tr { grid-template-areas: "cli amt" "num date"; }
+  table.t.dues td.cli { grid-area: cli; font-weight: 600; } table.t.dues td.amt { grid-area: amt; font-weight: 700; font-size: 16px; }
+  table.t.dues td.num { grid-area: num; } table.t.dues td.date { grid-area: date; text-align: right; color: var(--muted); font-size: 13px; }
+  table.t.dues tr.total { grid-template-areas: "cli amt"; }
+
+  /* members */
+  table.t.mem tr { grid-template-areas: "mem mon" "gst st" "tax docs" "mail mail"; }
+  table.t.mem td.mem { grid-area: mem; } table.t.mem td.mon { grid-area: mon; font-weight: 700; } table.t.mem td.mon::after { content: ' /mo'; font-weight: 400; color: var(--muted); font-size: 12px; }
+  table.t.mem td.gst { grid-area: gst; } table.t.mem td.st { grid-area: st; text-align: right; } table.t.mem td.tx { grid-area: tax; color: var(--muted); }
+  table.t.mem td.docs { grid-area: docs; text-align: right; } table.t.mem td.mail { grid-area: mail; color: var(--muted); word-break: break-word; }
+
+  /* unmatched receipts */
+  table.t.unm { max-width: none !important; }
+  table.t.unm tr { grid-template-areas: "part amt" "date date" "pick pick" "act act"; }
+  table.t.unm td.part { grid-area: part; font-weight: 600; } table.t.unm td.amt { grid-area: amt; font-weight: 700; }
+  table.t.unm td.date { grid-area: date; color: var(--muted); font-size: 13px; } table.t.unm td.pick { grid-area: pick; margin-top: 6px; }
+  table.t.unm td.pick select { width: 100%; max-width: none !important; } table.t.unm td.act { grid-area: act; margin-top: 6px; } table.t.unm td.act .btn { flex: 1; }
+
+  /* bank lines: amount and date on top, narration, then the ledger picker */
+  table.t.bank tr { grid-template-areas: "date amt" "narr narr" "utr utr" "led led"; }
+  table.t.bank td.date { grid-area: date; font-weight: 600; } table.t.bank td.amt { grid-area: amt; font-weight: 700; font-size: 16px; }
+  table.t.bank td.in { color: var(--ok); } table.t.bank td.in::before { content: '+ '; } table.t.bank td.out { color: var(--bad); } table.t.bank td.out::before { content: '− '; }
+  table.t.bank td.narr { grid-area: narr; max-width: none !important; color: #344054; } table.t.bank td.utr { grid-area: utr; color: var(--muted); }
+  table.t.bank td.utr::before { content: 'Voucher no. '; font-family: system-ui, sans-serif; }
+  table.t.bank td.led { grid-area: led; margin-top: 8px; padding-top: 10px; border-top: 1px dashed var(--line); }
+  table.t.bank td.led .row > select, table.t.bank td.led .row > input { flex: 1 1 140px; width: auto !important; }
+  table.t.bank td.led .row > label.row { flex: 1 1 100%; align-items: center; justify-content: flex-start; gap: 10px; }
+  table.t.bank td.led .btn.sm { min-height: 42px; flex: 1; }
+
+  /* invoice lines editor */
+  table.t.lines tr { grid-template-columns: repeat(3, minmax(0, 1fr)) auto; grid-template-areas: "desc desc desc del" "rate qty amt amt"; }
+  table.t.lines td.desc { grid-area: desc; } table.t.lines td.del { grid-area: del; }
+  table.t.lines td.rate { grid-area: rate; } table.t.lines td.qty { grid-area: qty; } table.t.lines td.amt { grid-area: amt; text-align: right; font-weight: 600; }
+  table.t.lines td.rate input, table.t.lines td.qty input, table.t.lines td.amt input { width: 100% !important; }
+  table.t.lines td.desc select { width: 100%; margin-top: 6px; }
+  table.t.lines tr.add { display: block; border-style: dashed; }
+
+  /* member's rate lines and invoices */
+  table.t.rates tr { grid-template-areas: "line line" "amt act" "from to"; }
+  table.t.rates td.line { grid-area: line; } table.t.rates td.amt { grid-area: amt; text-align: left; } table.t.rates td.act { grid-area: act; }
+  table.t.rates td.from { grid-area: from; } table.t.rates td.to { grid-area: to; text-align: right; }
+  table.t.minv tr { grid-template-areas: "num tot" "per st"; }
+  table.t.minv td.num { grid-area: num; } table.t.minv td.tot { grid-area: tot; font-weight: 700; } table.t.minv td.per { grid-area: per; color: var(--muted); } table.t.minv td.st { grid-area: st; text-align: right; } table.t.minv td.date { display: none; }
+  table.t.users td { word-break: break-word; }
+}

@@ -21,17 +21,17 @@ export default async function Members({ searchParams }: { searchParams: Promise<
         {entity.docs_root_url && <a className="btn" href={entity.docs_root_url} target="_blank" rel="noopener">📁 All member folders</a>}
         <a className="btn primary" href="/members/new">+ New member</a></div>
       <p className="sub">The agreed rates live here. Change a rate here (with the date it starts) and every invoice from then on uses it.</p>
-      <table className="t">
+      <table className="t cards mem">
         <thead><tr><th>Member</th><th>GSTIN</th><th>Tax</th><th className="n">Monthly (before GST)</th><th>Email</th><th>Docs</th><th>Status</th></tr></thead>
         <tbody>{list.map(m => (
           <tr key={m.id}>
-            <td><a href={`/members/${m.id}`}><b>{m.short_name || m.name}</b></a>{m.short_name && <div className="small muted">{m.name}</div>}</td>
-            <td className="mono small">{m.gstin || 'URP'}</td>
-            <td className="small">{m.state_code === entity.state_code ? 'CGST+SGST' : 'IGST'}{m.deducts_tds ? ' · TDS' : ''}</td>
-            <td className="n">{inr(monthly(m))}</td>
-            <td className="small">{m.emails_to.join(', ') || <span style={{ color: 'var(--bad)' }}>missing</span>}</td>
-            <td>{m.docs_url ? <a href={m.docs_url} target="_blank" rel="noopener" title="KYC & contract folder">📁</a> : <span className="muted small">—</span>}</td>
-            <td><span className={`pill ${m.status === 'active' ? 'sent' : m.status === 'left' ? 'cancelled' : 'draft'}`}>{m.status}</span>{m.end_date && <div className="small muted">ends {m.end_date}</div>}</td>
+            <td className="mem"><a href={`/members/${m.id}`}><b>{m.short_name || m.name}</b></a>{m.short_name && <div className="small muted">{m.name}</div>}</td>
+            <td className="mono small gst">{m.gstin || 'URP'}</td>
+            <td className="small tx">{m.state_code === entity.state_code ? 'CGST+SGST' : 'IGST'}{m.deducts_tds ? ' · TDS' : ''}</td>
+            <td className="n mon">{inr(monthly(m))}</td>
+            <td className="small mail">{m.emails_to.join(', ') || <span style={{ color: 'var(--bad)' }}>missing</span>}</td>
+            <td className="docs">{m.docs_url ? <a href={m.docs_url} target="_blank" rel="noopener" title="KYC & contract folder">📁<span className="only-m" style={{ display: 'inline' }}> Docs</span></a> : <span className="muted small">—</span>}</td>
+            <td className="st"><span className={`pill ${m.status === 'active' ? 'sent' : m.status === 'left' ? 'cancelled' : 'draft'}`}>{m.status}</span>{m.end_date && <div className="small muted">ends {m.end_date}</div>}</td>
           </tr>))}
         </tbody>
       </table>

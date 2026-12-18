@@ -31,8 +31,9 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
         <h1>{inv.number || 'Draft invoice'} <span className={`pill ${inv.status}`}>{inv.status}</span> {ps && <span className={`pill ${ps}`}>{ps === 'part' ? 'part paid' : ps}</span>}</h1>
         <div className="spacer" />
         {inv.member_id && <a className="btn" href={`/members/${inv.member_id}`}>Member</a>}
-        <a className="btn" href={`/api/invoices/${inv.id}/pdf`} target="_blank">Open PDF</a>
+        <a className="btn hide-m" href={`/api/invoices/${inv.id}/pdf`} target="_blank">Open PDF</a>
       </div>
+      <a className="btn gold pdf-m" style={{ marginBottom: 14 }} href={`/api/invoices/${inv.id}/pdf`} target="_blank">View invoice PDF · ₹{inr(inv.total)}</a>
       <p className="sub">{inv.bill_to.name} · {inv.period_label} · dated {dmy(inv.invoice_date)} · {inv.tax_type === 'intra' ? 'CGST + SGST' : `IGST, place of supply ${STATES[inv.bill_to.state_code] || inv.bill_to.state_code}`}</p>
       {inv.status === 'cancelled' && <div className="err">Cancelled: {inv.cancel_reason}</div>}
       {inv.notes && <div className="note">{inv.notes}</div>}

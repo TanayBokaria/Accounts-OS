@@ -32,13 +32,13 @@ export default async function Dues() {
       <h1>Co-working pending list</h1>
       <p className="sub" style={{ marginBottom: 6 }}>Sent invoices not fully paid yet, kept in step with the bank sheet.</p>
       <SyncStatus at={sync.at} note={sync.note} error={sync.error} canWrite={u.role !== 'viewer'} />
-      <table className="t" style={{ maxWidth: 820 }}>
+      <table className="t cards dues" style={{ maxWidth: 820 }}>
         <thead><tr><th>Inv No</th><th>Date</th><th>Client Name</th><th className="n">Amount</th></tr></thead>
         <tbody>
-          {due.map(r => <tr key={r.id}><td className="mono"><a href={`/invoices/${r.id}`}>{r.number}</a></td><td>{dmy(r.invoice_date)}</td>
-            <td>{r.acc_members?.short_name || r.bill_to.name}{r.paid_amount > 0 && <span className="pill part" style={{ marginLeft: 6 }}>part paid</span>}{r.acc_members?.deducts_tds && <span className="small muted"> · deducts TDS</span>}</td>
-            <td className="n">{inr(r.balance)}</td></tr>)}
-          <tr><td colSpan={3}><b>Total</b></td><td className="n"><b>{inr(total)}</b></td></tr>
+          {due.map(r => <tr key={r.id}><td className="mono num"><a href={`/invoices/${r.id}`}>{r.number}</a></td><td className="date">{dmy(r.invoice_date)}</td>
+            <td className="cli">{r.acc_members?.short_name || r.bill_to.name}{r.paid_amount > 0 && <span className="pill part" style={{ marginLeft: 6 }}>part paid</span>}{r.acc_members?.deducts_tds && <span className="small muted"> · deducts TDS</span>}</td>
+            <td className="n amt">{inr(r.balance)}</td></tr>)}
+          <tr className="total"><td colSpan={3} className="cli"><b>Total due</b></td><td className="n amt"><b>{inr(total)}</b></td></tr>
         </tbody>
       </table>
       <p className="small" style={{ marginTop: 10 }}>Expected cash after TDS: <b>₹{inr(expected)}</b></p>

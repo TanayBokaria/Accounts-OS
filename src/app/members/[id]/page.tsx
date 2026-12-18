@@ -26,12 +26,12 @@ export default async function MemberPage({ params, searchParams }: { params: Pro
         <a className="btn" href={`/invoices/new?member=${m.id}`}>+ One-off invoice</a></div>
       <p className="sub">{m.name}</p>
       {sp.new && <div className="ok">Member added. Now add what they pay each month below.</div>}
-      <div className="two" style={{ gridTemplateColumns: 'minmax(0,1fr) minmax(0,1fr)' }}>
+      <div className="two even">
         <div>
           <h2 style={{ marginTop: 0 }}>Billed every month</h2>
           <RateLines memberId={m.id} items={items} today={todayIST()} canWrite={u.role !== 'viewer'} />
           <h2>Invoices</h2>
-          <table className="t"><tbody>{invoices.map(i => <tr key={i.id}><td className="mono"><a href={`/invoices/${i.id}`}>{i.number || 'draft'}</a></td><td>{dmy(i.invoice_date)}</td><td>{i.period_label}</td><td className="n">{inr(Number(i.total))}</td><td><span className={`pill ${i.status}`}>{i.status}</span></td></tr>)}</tbody></table>
+          <table className="t cards minv"><tbody>{invoices.map(i => <tr key={i.id}><td className="mono num"><a href={`/invoices/${i.id}`}>{i.number || 'draft'}</a></td><td className="date">{dmy(i.invoice_date)}</td><td className="per">{i.period_label}</td><td className="n tot">{inr(Number(i.total))}</td><td className="st"><span className={`pill ${i.status}`}>{i.status}</span></td></tr>)}</tbody></table>
         </div>
         <div><h2 style={{ marginTop: 0 }}>Details</h2><MemberForm member={m} canWrite={u.role !== 'viewer'} /></div>
       </div>

@@ -19,23 +19,23 @@ export default function RateLines({ memberId, items, today, canWrite }: { member
   return (
     <div className="card" data-unsaved={String(open && !!n.rate)}>
       {msg && <div className={msg.ok ? 'ok' : 'err'}>{msg.text}</div>}
-      <table className="t">
+      <table className="t cards rates">
         <thead><tr><th>Line</th><th className="n">Rate × qty</th><th>From</th><th>To</th><th></th></tr></thead>
         <tbody>{items.map(i => {
           const live = !i.effective_to || i.effective_to >= today;
           return (
             <tr key={i.id} style={live ? undefined : { opacity: .5 }}>
-              <td className="small">{i.description.replace('{period}', '<month>')}{i.source && <div className="muted">{i.source}</div>}</td>
-              <td className="n">{inr(i.rate)} × {i.qty}<div className="small muted">{inr(i.rate * i.qty)}/mo</div></td>
-              <td className="small">{dmy(i.effective_from)}</td><td className="small">{i.effective_to ? dmy(i.effective_to) : 'running'}</td>
-              <td>{canWrite && live && <button className="btn sm" disabled={busy} onClick={() => {
+              <td className="small line">{i.description.replace('{period}', '<month>')}{i.source && <div className="muted">{i.source}</div>}</td>
+              <td className="n amt">{inr(i.rate)} × {i.qty}<div className="small muted">{inr(i.rate * i.qty)}/mo</div></td>
+              <td className="small from" data-label="From">{dmy(i.effective_from)}</td><td className="small to" data-label="To">{i.effective_to ? dmy(i.effective_to) : 'running'}</td>
+              <td className="act">{canWrite && live && <button className="btn sm" disabled={busy} onClick={() => {
                 const to = prompt('Last day this line is billed (YYYY-MM-DD). A date before it starts deletes the line.', monthEnd(today));
                 if (to && /^\d{4}-\d{2}-\d{2}$/.test(to)) start(async () => done(await endRateAction(i.id, to)));
               }}>End</button>}</td>
             </tr>
           );
         })}
-        {!items.length && <tr><td colSpan={5} className="muted">Nothing billed yet.</td></tr>}</tbody>
+        {!items.length && <tr><td colSpan={5} className="muted full">Nothing billed yet.</td></tr>}</tbody>
       </table>
       {canWrite && !open && <button className="btn" style={{ marginTop: 10 }} onClick={() => setOpen(true)}>Change rate / add a line</button>}
       {canWrite && open && (

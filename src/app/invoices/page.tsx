@@ -32,15 +32,15 @@ export default async function Invoices({ searchParams }: { searchParams: Promise
         <span className="small muted">Sent: {live.length} · ₹{inr(live.reduce((s, r) => s + r.total, 0))} · taxable ₹{inr(live.reduce((s, r) => s + r.taxable, 0))}</span>
         <a className="btn sm" href={`/api/export/register?${new URLSearchParams(Object.entries(sp).filter(([, v]) => v) as [string, string][])}`}>Download CSV</a>
       </form>
-      <table className="t">
+      <table className="t cards reg">
         <thead><tr><th>Number</th><th>Date</th><th>Member</th><th>Period</th><th>Tax</th><th className="n">Taxable</th><th className="n">Total</th><th>Status</th><th>Paid</th></tr></thead>
         <tbody>{rows.map(r => {
           const ps = paymentState(r);
           return (
             <tr key={r.id} style={r.status === 'cancelled' ? { opacity: .55, textDecoration: 'line-through' } : undefined}>
-              <td className="mono"><a href={`/invoices/${r.id}`}>{r.number || 'draft'}</a></td><td>{dmy(r.invoice_date)}</td><td>{r.bill_to.name}</td><td>{r.period_label}</td>
-              <td className="small">{r.tax_type === 'intra' ? 'CGST+SGST' : 'IGST'}</td><td className="n">{inr(r.taxable)}</td><td className="n">{inr(r.total)}</td>
-              <td><span className={`pill ${r.status}`}>{r.status}</span></td><td>{ps && <span className={`pill ${ps}`}>{ps === 'part' ? 'part' : ps}</span>}</td>
+              <td className="mono num"><a href={`/invoices/${r.id}`}>{r.number || 'draft'}</a></td><td className="date">{dmy(r.invoice_date)}</td><td className="mem"><a href={`/invoices/${r.id}`} style={{ color: 'inherit', textDecoration: 'none' }}>{r.bill_to.name}</a></td><td className="per">{r.period_label}</td>
+              <td className="small tx">{r.tax_type === 'intra' ? 'CGST+SGST' : 'IGST'}</td><td className="n taxable">{inr(r.taxable)}</td><td className="n tot">{inr(r.total)}</td>
+              <td className="st"><span className={`pill ${r.status}`}>{r.status}</span></td><td className="paid">{ps && <span className={`pill ${ps}`}>{ps === 'part' ? 'part paid' : ps}</span>}</td>
             </tr>
           );
         })}</tbody>

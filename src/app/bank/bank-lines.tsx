@@ -14,11 +14,13 @@ type Types = { in: string; out: string };
 export default function BankLines({ lines, options, canWrite, types }: { lines: L[]; options: string[]; canWrite: boolean; types: Types }) {
   if (!lines.length) return <div className="card muted">No bank lines for these dates.</div>;
   return (
-    <table className="t">
+    <>
+    <table className="t cards bank">
       <thead><tr><th>Date</th><th>Bank narration</th><th>Voucher no.</th><th className="n">In</th><th className="n">Out</th><th style={{ width: 380 }}>Tally ledger</th></tr></thead>
       <tbody>{lines.map(l => <Row key={l.id} l={l} canWrite={canWrite} types={types} />)}</tbody>
-      <datalist id="ledgers">{options.map(o => <option key={o} value={o} />)}</datalist>
     </table>
+    <datalist id="ledgers">{options.map(o => <option key={o} value={o} />)}</datalist>
+    </>
   );
 }
 
@@ -38,12 +40,12 @@ function Row({ l, canWrite, types }: { l: L; canWrite: boolean; types: Types }) 
   });
   return (
     <tr style={l.exportedAt ? { opacity: .6 } : !l.ledger ? { background: 'var(--warn-bg)' } : undefined} data-unsaved={String(edit && ledger !== (l.ledger || ''))}>
-      <td>{dmy(l.date)}</td>
-      <td className="small" style={{ maxWidth: 420, wordBreak: 'break-word' }}>{l.description}</td>
-      <td className="mono small">{l.utr}</td>
-      <td className="n">{l.deposit ? inr(l.deposit, true) : ''}</td>
-      <td className="n">{l.withdrawal ? inr(l.withdrawal, true) : ''}</td>
-      <td>
+      <td className="date">{dmy(l.date)}</td>
+      <td className="small narr" style={{ maxWidth: 420, wordBreak: 'break-word' }}>{l.description}</td>
+      <td className="mono small utr">{l.utr}</td>
+      <td className="n amt in">{l.deposit ? inr(l.deposit, true) : ''}</td>
+      <td className="n amt out">{l.withdrawal ? inr(l.withdrawal, true) : ''}</td>
+      <td className="led">
         {!edit ? (
           <>
             <b>{l.ledger || '—'}</b> {l.source && <span className="small muted">({SRC[l.source]})</span>}

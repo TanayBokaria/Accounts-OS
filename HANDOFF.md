@@ -31,6 +31,7 @@ Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS.
 | Bank → Tally: every e-statement line stored (`acc_bank_txns`), ledger per line, TallyPrime "Accounting Voucher" Excel export | ✅ built 11 Dec; waiting for Dinesh's Tally ledger list |
 | n8n workflow `LjP2DsxkXJ5XJi5v` posts each real statement to `/api/bank/statement` (nodes "Real Statement?" → "Send to Accounts OS", errors don't stop the sheet path) | ✅ published 11 Dec |
 | Statements 30 Nov – 10 Dec backfilled into `acc_bank_txns`, all days add up | ✅ 11 Dec |
+| Works on phones and tablets (Menu button below 1100px, tables become cards on phones, fixed Approve/Send bar, home-screen icon) | ✅ 18 Dec |
 | **The Stubborn Baker (TSB)**: second business (migration 0006), own nav section, Bank → Tally at `/tsb/bank` | ✅ built 11 Dec; waiting for which inbox TSB's YES Bank statements reach, and TSB's Tally ledger list |
 
 ## Open questions
@@ -110,4 +111,15 @@ Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS.
   - 35 FTG members now have `tally_ledger` set from the list: 33 exact matches (ignoring case and punctuation), plus Illum → "ILLUM STRATEGIC PARTNERS LLP" and Thagai → "THAGAI (Deepesh)", the only Thagai ledger. Ask Dinesh to confirm Thagai.
   - `resolve()` now converts a bank-sheet or member name to Tally's exact spelling when they differ only in case, spaces or punctuation (e.g. "Ava Ananta Capital,"). It does this only when exactly one ledger matches. `memberLedger` matches the member's own name as well as its bank names.
 - **12 Dec 2026: build gate.** `scripts/` was added to the gate's ignored folders (`vercel.json` ignoreCommand is now `bash scripts/vercel-ignore.sh supabase/migrations scripts`), so changes to test or seed scripts don't trigger a Vercel build. I checked first that nothing in `src/` or `next.config.ts` imports from `scripts/` (only two code comments mention it). From now on, follow the CLAUDE.md deploy rules: batch the work, push once it's finished and tested, and use `[skip deploy]` for notes or test-only pushes.
+- **18 Dec 2026: works on phones.** Tanay asked for this so he and Dinesh can use the tool on their phones.
+  - **Header.** Below 1100px wide, the desktop menu becomes a Menu button that opens a full-screen list grouped by business (`nav.tsx`, which now also holds the user name and Sign out).
+  - **Phones (≤760px):**
+    - Every list table has `cards` plus a per-table class (`runs`, `reg`, `dues`, `mem`, `unm`, `bank`, `lines`, `rates`, `minv`). CSS grid areas in `globals.css` turn each row into a card, using the classes on the `td`s. A new table needs the same treatment.
+    - Fields use 16px text, so iPhones don't zoom in on tap. Buttons are at least 42px high.
+    - Stat tiles show two per row.
+    - The month's invoice page has a fixed bottom bar for "Approve N ticked" and "Send N" (`.mbar`). `main:has(.mbar)` leaves room for it.
+    - The PDF frame is hidden on phones; a "View invoice PDF" button replaces it.
+  - **Home screen.** `app/manifest.ts`, `apple-icon.png` and `public/icon-*.png` let them "Add to Home Screen". These paths are open in the middleware.
+  - **Bug fixed.** On the Bank → Tally page, the ledger `<datalist>` was inside the `<table>`, which caused a React hydration error. It is now outside the table.
+  - **Tested** with Playwright at 390px (iPhone) and 820px (iPad) against a local stand-in database with generated data (kept outside the repo). No page runs off the side. Desktop at 1280px is unchanged. No console errors.
 

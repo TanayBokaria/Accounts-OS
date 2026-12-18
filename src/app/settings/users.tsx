@@ -11,7 +11,7 @@ export default function Users({ users, isAdmin }: { users: { email: string; name
   return (
     <div className="card">
       <h2 style={{ marginTop: 0 }}>Who can sign in</h2>
-      <table className="t"><tbody>{users.map(x => <tr key={x.email}><td>{x.email}</td><td>{x.name}</td><td>{x.role}</td></tr>)}</tbody></table>
+      <table className="t users"><tbody>{users.map(x => <tr key={x.email}><td>{x.email}</td><td>{x.name}</td><td>{x.role}</td></tr>)}</tbody></table>
       {isAdmin && (
         <div className="row" style={{ marginTop: 10 }}>
           <input placeholder="email" value={f.email} onChange={e => setF({ ...f, email: e.target.value })} />

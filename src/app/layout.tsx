@@ -1,10 +1,15 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import './globals.css';
 import { currentUser } from '@/lib/auth';
 import Nav from './nav';
 import LiveUpdate from './live-update';
 
-export const metadata: Metadata = { title: 'Accounts OS', description: 'Bokaria Group accounts — billing, receipts and dues' };
+export const metadata: Metadata = {
+  title: 'Accounts OS', description: 'Bokaria Group accounts — billing, receipts and dues',
+  appleWebApp: { capable: true, title: 'Accounts OS', statusBarStyle: 'default' },
+};
+// Phones: fit the screen, colour the browser bar navy, allow content under the notch (padded with safe-area insets).
+export const viewport: Viewport = { width: 'device-width', initialScale: 1, viewportFit: 'cover', themeColor: '#13203b' };
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const u = await currentUser();
@@ -14,11 +19,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         {u && (
           <header className="top">
             <a className="brand" href="/">Accounts <span>OS</span></a>
-            <Nav />
-            <div className="who">
-              {u.name} · {u.role}
-              <form action="/api/auth/logout" method="post"><button>Sign out</button></form>
-            </div>
+            <Nav user={{ name: u.name, role: u.role }} />
           </header>
         )}
         <main>{children}</main>

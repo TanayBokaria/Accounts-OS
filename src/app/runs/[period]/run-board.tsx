@@ -56,9 +56,9 @@ export default function RunBoard({ rows, canWrite, canSend }: { rows: Row[]; can
           <button className="btn" disabled={busy || !drafts.length} onClick={() => setSel(new Set(drafts.filter(d => !d.flags.some(f => f.level === 'warn')).map(d => d.id)))}>Tick all without warnings</button>
           <button className="btn" disabled={busy || !drafts.length} onClick={() => setSel(new Set(drafts.map(d => d.id)))}>Tick all drafts</button>
           <button className="btn" disabled={busy || !sel.size} onClick={() => setSel(new Set())}>Clear</button>
-          <button className="btn primary" disabled={busy || !sel.size} onClick={approveSel}>Approve {sel.size || ''} ticked</button>
+          <button className="btn primary hide-m" disabled={busy || !sel.size} onClick={approveSel}>Approve {sel.size || ''} ticked</button>
           <div className="spacer" />
-          <button className="btn gold" disabled={busy || !approved.length || !canSend} onClick={sendAll}>{busy ? 'Working…' : `Send ${approved.length} approved`}</button>
+          <button className="btn gold hide-m" disabled={busy || !approved.length || !canSend} onClick={sendAll}>{busy ? 'Working…' : `Send ${approved.length} approved`}</button>
         </div>
       )}
       {log.length > 0 && <div className="card small">{log.map((l, i) => <div key={i} className={l.ok ? '' : 'err'} style={l.ok ? { color: 'var(--ok)' } : { margin: '4px 0', padding: '4px 8px' }}>{l.ok ? '✓ ' : ''}{l.text}</div>)}</div>}
@@ -67,20 +67,20 @@ export default function RunBoard({ rows, canWrite, canSend }: { rows: Row[]; can
         {(['all', 'warn', 'draft', 'approved', 'sent'] as const).map(f => <button key={f} className={`btn sm ${filter === f ? 'primary' : ''}`} onClick={() => setFilter(f)}>{{ all: 'All', warn: 'Needs a look', draft: 'Drafts', approved: 'Approved', sent: 'Sent' }[f]}</button>)}
       </div>
 
-      <table className="t">
+      <table className="t cards runs">
         <thead><tr><th style={{ width: 28 }}></th><th>Invoice</th><th>Member</th><th>What's billed</th><th className="n">Taxable</th><th className="n">Total</th><th>Check</th><th></th></tr></thead>
         <tbody>
           {shown.map(r => (
             <tr key={r.id} style={r.status === 'cancelled' ? { opacity: .5 } : undefined}>
-              <td>{r.status === 'draft' && canWrite && <input type="checkbox" checked={sel.has(r.id)} onChange={() => toggle(r.id)} />}</td>
-              <td><span className={`pill ${r.status}`}>{r.revised ? 'revised' : r.status}</span><div className="mono small">{r.number || ''}</div></td>
-              <td><b>{r.short || r.name}</b>{r.short && <div className="small muted">{r.name}</div>}<div className="small muted">{r.email_to.join(', ') || <span style={{ color: 'var(--bad)' }}>no email</span>}</div></td>
-              <td className="small">{r.lines.map(l => <div key={l.sl}>{l.rate != null ? `${inr(l.rate)} × ${l.qty}` : ''} <span className="muted">{l.description.replace(/^Antispot Coworking Membership - /, '').slice(0, 70)}</span></div>)}
+              <td className="cb">{r.status === 'draft' && canWrite && <input type="checkbox" checked={sel.has(r.id)} onChange={() => toggle(r.id)} />}</td>
+              <td className="inv"><span className={`pill ${r.status}`}>{r.revised ? 'revised' : r.status}</span><div className="mono small">{r.number || ''}</div></td>
+              <td className="who"><b>{r.short || r.name}</b>{r.short && <div className="small muted">{r.name}</div>}<div className="small muted">{r.email_to.join(', ') || <span style={{ color: 'var(--bad)' }}>no email</span>}</div></td>
+              <td className="small bill">{r.lines.map(l => <div key={l.sl}>{l.rate != null ? `${inr(l.rate)} × ${l.qty}` : ''} <span className="muted">{l.description.replace(/^Antispot Coworking Membership - /, '').slice(0, 70)}</span></div>)}
                 <div className="muted">{r.tax_type === 'intra' ? 'CGST + SGST' : 'IGST'}{r.tds ? ' · deducts TDS' : ''}{!r.run ? ' · one-off' : ''}</div></td>
-              <td className="n">{inr(r.taxable)}</td>
-              <td className="n"><b>{inr(r.total)}</b></td>
-              <td style={{ maxWidth: 260 }}>{r.flags.map((f, i) => <span key={i} className={`flag ${f.level}`}>{f.text}</span>)}</td>
-              <td className="row" style={{ flexWrap: 'nowrap' }}>
+              <td className="n tax">{inr(r.taxable)}</td>
+              <td className="n tot"><b>{inr(r.total)}</b></td>
+              <td className="chk" style={{ maxWidth: 260 }}>{r.flags.map((f, i) => <span key={i} className={`flag ${f.level}`}>{f.text}</span>)}</td>
+              <td className="row act" style={{ flexWrap: 'nowrap' }}>
                 <a className="btn sm" href={`/invoices/${r.id}`}>{r.status === 'draft' ? 'Check / edit' : 'Open'}</a>
                 {r.status === 'draft' && canWrite && <button className="btn sm danger" disabled={busy} onClick={() => start(async () => {
                   if (!confirm(`Leave ${r.short || r.name} out of this month?`)) return;
@@ -89,9 +89,16 @@ export default function RunBoard({ rows, canWrite, canSend }: { rows: Row[]; can
               </td>
             </tr>
           ))}
-          {!shown.length && <tr><td colSpan={8} className="muted">Nothing here.</td></tr>}
+          {!shown.length && <tr><td colSpan={8} className="muted full">Nothing here.</td></tr>}
         </tbody>
       </table>
+      {/* Phones: the two main actions stay at the bottom of the screen */}
+      {canWrite && (drafts.length > 0 || approved.length > 0) && (
+        <div className="mbar only-m">
+          {drafts.length > 0 && <button className="btn primary" disabled={busy || !sel.size} onClick={approveSel}>{sel.size ? `Approve ${sel.size} ticked` : 'Tick to approve'}</button>}
+          {approved.length > 0 && <button className="btn gold" disabled={busy || !canSend} onClick={sendAll}>{busy ? 'Working…' : `Send ${approved.length}`}</button>}
+        </div>
+      )}
     </>
   );
 }
