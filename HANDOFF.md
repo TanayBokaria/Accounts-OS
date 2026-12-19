@@ -135,4 +135,18 @@ Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS.
     - Added the two rows to "Bank Recd - 26-27" in the automation's format, highlighted yellow with a note: row 46 "Vaibhav Agarwal" ₹8,260 (16-12) and row 47 "Brewbean Hospiitality" ₹1,400 (03-12, matched by amount; Dinesh to confirm).
     - Added a NOTE row in "Automation - Log". The original log rows stay, and they now claim these two sheet rows.
     - The next bank-sheet sync marks FTG/323 paid.
+- **19 Dec 2026: the tools learn from Dinesh's corrections.** Tanay asked for this after Dinesh renamed two "CHECK: UPI/…harishpandi824@okicici" rows to DOT 6 DESIGN STUDIO.
+  - **Payer names (migration 0007, `acc_payer_names`).**
+    - `src/lib/payers.ts` `learnable()` pairs the sheet rows Dinesh has named (Coworking or PFC; not "CHECK:" or "(fill in payer)") with bank credits in `acc_bank_txns`. A date+amount group is used only when both sides have the same count and it is one payer key and one name, so nothing is guessed.
+    - `payerKey()` in `statement.ts` takes the UPI ID, or the IMPS or NEFT sender; it returns none for cash, cheque and Google Pay.
+    - `learnPayers()` (`src/lib/learn.ts`) stores the result, updates names when Dinesh renames, and never brings back a name he set to Forget.
+    - Served at `POST /api/bank/statement?action=payers` (same `x-ingest-token`).
+  - **n8n (published version `6492b1c9`).**
+    - A new HTTP node, "Learned Payers", runs between Read Sheet Data and Build Sheet Updates. It continues on error, so a failure only means no learned names that day.
+    - Build Sheet Updates adds the learned names after the Name Map tab, which always wins. Rows named this way get "Name learned from an earlier correction" in Remarks. The email lists newly learned payers that aren't already covered by the Name Map.
+    - Tested locally on run 15380 (19 Dec): the two ₹1,770 UPI credits come out as DOT 6 DESIGN STUDIO instead of CHECK. The saved code was compared byte for byte with the tested file.
+  - **Dues.**
+    - Matching a receipt by hand (`assignReceiptAction`) adds the sheet's name to the member's `bank_names`, so it auto-matches next time.
+    - A "Payer names learned from the sheet" list with Forget / Use again sits at the bottom of Dues.
+  - **First run.** 33 names were learned from Nov–Dec, all checked; most duplicate Name Map rows. DOT 6 was also added to the Name Map by hand (row 71).
 
