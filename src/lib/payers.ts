@@ -14,12 +14,21 @@ export function learnable(sheet: SheetRow[], credits: Credit[]) {
   const rows = sheet.filter(r => r.kind === 'Coworking' || r.kind === 'PFC');
   const sheetBy = new Map<string, number>(); for (const r of rows) sheetBy.set(k(r.date, r.amount), (sheetBy.get(k(r.date, r.amount)) || 0) + 1);
   const out: { key: string; name: string; kind: string; date: string; example: string }[] = [];
+  const norm = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const done = new Set<string>();
   for (const r of [...rows].sort((a, b) => a.date.localeCompare(b.date))) {
-    if (PLACEHOLDER.test(r.particulars)) continue;
-    const bank = bankBy.get(k(r.date, r.amount));
-    if (!bank || bank.length !== 1 || sheetBy.get(k(r.date, r.amount)) !== 1) continue;
-    const key = payerKey(bank[0].description);
-    if (key) out.push({ key, name: r.particulars.trim(), kind: r.kind!, date: r.date, example: bank[0].description.slice(0, 200) });
+    const dk = k(r.date, r.amount);
+    if (done.has(dk) || PLACEHOLDER.test(r.particulars)) continue;
+    done.add(dk);
+    const bank = bankBy.get(dk) || [];
+    const same = rows.filter(x => k(x.date, x.amount) === dk);
+    // Same number of rows on both sides; if several, they must all be one payer and one name (e.g. two 1,770 UPI payments
+    // from the same ID on one day, both named DOT 6), otherwise we can't tell which row is which payment.
+    if (!bank.length || bank.length !== sheetBy.get(dk)) continue;
+    const keys = [...new Set(bank.map(b => payerKey(b.description)))];
+    const names = [...new Set(same.map(x => norm(x.particulars)))];
+    if (keys.length !== 1 || !keys[0] || names.length !== 1 || same.some(x => PLACEHOLDER.test(x.particulars))) continue;
+    out.push({ key: keys[0], name: r.particulars.trim(), kind: r.kind!, date: r.date, example: bank[0].description.slice(0, 200) });
   }
   return out;
 }

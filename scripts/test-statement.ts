@@ -1,5 +1,6 @@
 // Statement parser tests against real YES Bank daily e-statement text (5 and 10 Dec 2026, from n8n).
 import { parseStatement, checkStatement, payerKey } from '../src/lib/statement';
+import { learnable } from '../src/lib/payers';
 const head = 'YOUR ACCOUNT STATEMENT FROM 05-Dec-2026 TO 05-Dec-2026\nTransaction\nDate \nValue Date Description \nCheque\nNo/Reference No \nDeposits Withdrawals Running Balance\n';
 const dec5 = head + `05-Dec-2026 05-Dec-2026 B/F 5,84,460.43
 05-Dec-2026 05-Dec-2026
@@ -187,4 +188,27 @@ Opening Balance: 1,00,000.00 Total Deposits: 17,302.00 Total Withdrawals: 84,393
   ];
   for (const [d, want] of cases) assert(payerKey(d) === want, `payerKey(${d.slice(0, 40)}) = ${payerKey(d)}, want ${want}`);
   console.log('ok  payer keys (UPI ID, IMPS and NEFT sender; none for cash, cheque, Google Pay)');
+}
+
+// Learning pairs sheet rows with bank credits only when nothing is guessed.
+{
+  // learnable is imported at the top
+  const assert = (c: boolean, m: string) => { if (!c) { console.error('FAIL', m); process.exit(1); } };
+  const upi = (rrn: string, id: string) => `UPI/${rrn}/From:${id}/To:XXXXXXXXXXX1108@yesb0000005.ifsc.npci/UPI`;
+  const credits = [
+    { txn_date: '2026-12-18', deposit: 1770, description: upi('671854993804', 'harishpandi824@okicici') },
+    { txn_date: '2026-12-18', deposit: 1770, description: upi('635256917931', 'harishpandi824@okicici') },
+    { txn_date: '2026-12-16', deposit: 16520, description: 'CASH DEP-SELF-FIND THE GAP-ANNANAGAR 000000000000' },
+    { txn_date: '2026-12-15', deposit: 8260, description: 'NEFT Cr-IDIB000B027-Samshul Millath A P-FIND THE GAP PRASHANTBO-IDIBH34901295911' },
+    { txn_date: '2026-12-20', deposit: 5000, description: upi('1', 'aaa@okhdfc') }, { txn_date: '2026-12-20', deposit: 5000, description: upi('2', 'bbb@okhdfc') },
+  ];
+  const sheet = [
+    { date: '2026-12-18', amount: 1770, particulars: 'DOT 6 DESIGN STUDIO', kind: 'Coworking' }, { date: '2026-12-18', amount: 1770, particulars: 'DOT 6 DESIGN STUDIO', kind: 'Coworking' },
+    { date: '2026-12-16', amount: 16520, particulars: 'Chetna', kind: 'Coworking' },
+    { date: '2026-12-15', amount: 8260, particulars: 'I SOL', kind: 'Coworking' },
+    { date: '2026-12-20', amount: 5000, particulars: 'Payer A', kind: 'PFC' }, { date: '2026-12-20', amount: 5000, particulars: 'Payer B', kind: 'PFC' },
+  ];
+  const got = learnable(sheet, credits).map(x => `${x.key}=${x.name}`);
+  assert(JSON.stringify(got) === JSON.stringify(['SAMSHUL MILLATH A P=I SOL', 'HARISHPANDI824@OKICICI=DOT 6 DESIGN STUDIO']), 'learnable ' + JSON.stringify(got));
+  console.log('ok  learning: DOT 6 (two same payments) and I SOL learned; cash and two different payers of the same amount skipped');
 }

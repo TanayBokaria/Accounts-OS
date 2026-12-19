@@ -18,19 +18,19 @@ export async function learnPayers(code = 'FTG', actor = 'bank automation') {
   const credits = must(await db().from('acc_bank_txns').select('txn_date,deposit,description').eq('entity_id', e.id).gt('deposit', 0), 'credits') as { txn_date: string; deposit: number; description: string }[];
   const existing = must(await db().from('acc_payer_names').select('*').eq('entity_id', e.id), 'payer names') as (Learned & { id: string })[];
   const byKey = new Map(existing.map(x => [x.match_key, x]));
-  const changes: string[] = [];
+  const changes: { key: string; name: string; prev: string | null }[] = [];
   for (const c of learnable(sheet, credits)) {
     const cur = byKey.get(c.key);
     if (!cur) {
       const row = { entity_id: e.id, match_key: c.key, name: c.name, kind: c.kind, times: 1, first_seen: c.date, last_seen: c.date, example: c.example };
       const ins = must(await db().from('acc_payer_names').insert(row).select('*').single(), 'learn') as Learned & { id: string };
-      byKey.set(c.key, ins); changes.push(`${c.key} → ${c.name}`);
+      byKey.set(c.key, ins); changes.push({ key: c.key, name: c.name, prev: null });
       await audit(actor, 'payer.learned', 'payer_name', ins.id, { match_key: c.key, name: c.name, kind: c.kind, from: c.date });
     } else if (cur.status === 'active' && c.date > cur.last_seen) {
       const renamed = compact(cur.name) !== compact(c.name);
       const upd = { name: c.name, kind: c.kind, last_seen: c.date, times: cur.times + (renamed ? 0 : 1), prev_name: renamed ? cur.name : cur.prev_name, updated_at: new Date().toISOString() };
       must(await db().from('acc_payer_names').update(upd).eq('id', cur.id), 'update learned');
-      if (renamed) { changes.push(`${c.key} → ${c.name} (was ${cur.name})`); await audit(actor, 'payer.renamed', 'payer_name', cur.id, { match_key: c.key, name: c.name, prev: cur.name }); }
+      if (renamed) { changes.push({ key: c.key, name: c.name, prev: cur.name }); await audit(actor, 'payer.renamed', 'payer_name', cur.id, { match_key: c.key, name: c.name, prev: cur.name }); }
       Object.assign(cur, upd);
     }
   }
