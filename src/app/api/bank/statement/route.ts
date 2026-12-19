@@ -10,12 +10,15 @@ export const runtime = 'nodejs';
 //                          Without "entity" (FTG, TSB…) the business is found from the account number on the statement.
 //  POST ?action=ledgers    { entity, source?, ledgers: [{ name, group }] } — replaces a business's Tally ledger list
 //                          (Dinesh's "List of Ledgers" export).
+//  POST ?action=payers     { entity? } — learns payer names from rows Dinesh named in the Bank Recd sheet and returns
+//                          all of them; the morning automation calls this before it fills in the sheet.
 export async function POST(req: NextRequest) {
   const token = process.env.BANK_INGEST_TOKEN;
   if (!token || req.headers.get('x-ingest-token') !== token) return NextResponse.json({ error: 'unauthorised' }, { status: 401 });
   const body = await req.json().catch(() => null);
   try {
     if (req.nextUrl.searchParams.get('action') === 'ledgers') return NextResponse.json(await loadLedgers(body));
+    if (req.nextUrl.searchParams.get('action') === 'payers') { const { learnPayers } = await import('@/lib/learn'); return NextResponse.json(await learnPayers(String((body as { entity?: string } | null)?.entity || 'FTG').toUpperCase())); }
     const b = body as { fileName?: string; text?: string; entity?: string } | null;
     if (!b?.text || !b.fileName) return NextResponse.json({ error: 'fileName and text are required' }, { status: 400 });
     return NextResponse.json(await ingestStatement(b.fileName, b.text, 'bank automation', b.entity));

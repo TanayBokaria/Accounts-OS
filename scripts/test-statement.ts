@@ -1,5 +1,5 @@
 // Statement parser tests against real YES Bank daily e-statement text (5 and 10 Dec 2026, from n8n).
-import { parseStatement, checkStatement } from '../src/lib/statement';
+import { parseStatement, checkStatement, payerKey } from '../src/lib/statement';
 const head = 'YOUR ACCOUNT STATEMENT FROM 05-Dec-2026 TO 05-Dec-2026\nTransaction\nDate \nValue Date Description \nCheque\nNo/Reference No \nDeposits Withdrawals Running Balance\n';
 const dec5 = head + `05-Dec-2026 05-Dec-2026 B/F 5,84,460.43
 05-Dec-2026 05-Dec-2026
@@ -169,4 +169,22 @@ Opening Balance: 1,00,000.00 Total Deposits: 17,302.00 Total Withdrawals: 84,393
   const [r] = resolve([t], [], [{ date: '2026-12-02', amount: 35400, particulars: 'AVA Ananta Capital' }], () => null, new Set(['Ava Ananta Capital,', 'Yes Bank Acc No: 000563700001108']));
   assert(r.useLedger === 'Ava Ananta Capital,' && !r.warn, 'snap ' + r.useLedger);
   console.log('ok  sheet names snap to the exact Tally ledger');
+}
+
+// Payer keys: what identifies the payer from one payment to the next (real narrations).
+{
+  const assert = (c: boolean, m: string) => { if (!c) { console.error('FAIL', m); process.exit(1); } };
+  const cases: [string, string | null][] = [
+    ['UPI/671854993804/From:harishpandi824@okicici/To:XXXXXXXXXXX1108@yesb0000005.ifsc.npci/UPI', 'HARISHPANDI824@OKICICI'],
+    ['UPI/635256917931/From:harishpand i824@okicici/To:XXXXXXXXXXX110 8@yesb0000005.ifsc.npci/UPI', 'HARISHPANDI824@OKICICI'],
+    ['IMPS/BASERAA83 CONCEPTS . DESIGNS GLOBAL/XXX2901/RRN:635011157545/INDUSIND BANK', 'BASERAA83 CONCEPTS . DESIGNS GLOBAL'],
+    ['NEFT Cr-IDIB000B027-Samshul Millath A P-FIND THE GAP PRASHANTBO-IDIBH34901295911', 'SAMSHUL MILLATH A P'],
+    ['NEFT Cr-HDFC0000001-AE TALENTBRIDGE PRIVATE L-Find the Gap-HDFCH01450986390', 'AE TALENTBRIDGE PRIVATE L'],
+    ['IMPS/GOOGLEINDIADIGITALSERVICESPRIVATELIMITEDNODA/XXX2063/RRN:633600304317/AXIS BANK', null],
+    ['CASH DEP-SELF-FIND THE GAP-ANNANAGAR 000000000000', null],
+    ['CHQ DEP UBI 16-DEC-26 ANNANAGAR ZEDCON INTERNATIOAL PVT LTD 000000013053', null],
+    ['IMPS/NA/XXXX5168/RRN:633451553313/681562633011000001/STATE BANK OF INDIA/SAGAR SUMAN/Salary Adv Nov26', 'SAGAR SUMAN'],
+  ];
+  for (const [d, want] of cases) assert(payerKey(d) === want, `payerKey(${d.slice(0, 40)}) = ${payerKey(d)}, want ${want}`);
+  console.log('ok  payer keys (UPI ID, IMPS and NEFT sender; none for cash, cheque, Google Pay)');
 }

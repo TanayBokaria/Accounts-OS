@@ -8,7 +8,7 @@ import { accessTokenFor } from './google';
 import { Entity } from './billing';
 import { fyOf, todayIST } from './money';
 
-type Receipt = { date: string; amount: number; particulars: string; remarks: string; key: string; tdsNoted: boolean };
+export type Receipt = { date: string; amount: number; particulars: string; remarks: string; key: string; tdsNoted: boolean; kind?: 'Coworking' | 'PFC' | 'Other' };
 type Member = { id: string; name: string; short_name: string | null; bank_names: string[]; deducts_tds: boolean };
 type OpenInv = { id: string; member_id: string; invoice_date: string; taxable: number; total: number; paid_amount: number };
 
@@ -53,7 +53,8 @@ export function parseSheet(rows: string[][], all = false): Receipt[] {
       const base = `${date}|${amount}`;
       const n = (seen.get(base) || 0) + 1; seen.set(base, n);
       const remarks = (row[col + 9] || '').trim();
-      out.push({ date, amount, particulars, remarks, key: `${base}|${n}`, tdsNoted: /TDS/i.test(remarks) });
+      const kind = coworking > 0 ? 'Coworking' : num(row[col + 4]) > 0 ? 'PFC' : 'Other';
+      out.push({ date, amount, particulars, remarks, key: `${base}|${n}`, tdsNoted: /TDS/i.test(remarks), kind });
     }
   }
   return out;

@@ -189,11 +189,26 @@ export async function assignReceiptAction(paymentId: string, invoiceId: string |
       const i = must(await db().from('acc_invoices').select('id,member_id,status').eq('id', invoiceId).single(), 'invoice') as { id: string; member_id: string | null; status: string };
       if (i.status !== 'sent') throw new Error('Pick a sent invoice');
       must(await db().from('acc_payments').update({ invoice_id: i.id, member_id: i.member_id, tds: Math.max(0, Number(tds) || 0), matched_by: 'manual' }).eq('id', paymentId), 'assign');
+      // Learn: next time a receipt with this name in the sheet arrives, it matches this member by itself.
+      if (i.member_id && p.particulars?.trim()) {
+        const m = must(await db().from('acc_members').select('id,bank_names').eq('id', i.member_id).single(), 'member') as { id: string; bank_names: string[] };
+        const key = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]/g, '');
+        if (!m.bank_names.some(b => key(b) === key(p.particulars!))) {
+          must(await db().from('acc_members').update({ bank_names: [...m.bank_names, p.particulars.trim()] }).eq('id', m.id), 'learn bank name');
+          await audit(u.email, 'member.bank_name_learned', 'member', m.id, { added: p.particulars.trim(), from_payment: paymentId });
+        }
+      }
     }
     must(await db().rpc('acc_recompute_paid', { p_entity: p.entity_id }), 'recompute');
     await audit(u.email, 'payment.assign', 'payment', paymentId, { invoiceId, tds, particulars: p.particulars, amount: p.amount });
     return invoiceId === 'ignore' ? 'Set aside' : invoiceId ? 'Matched' : 'Unmatched';
   });
+}
+
+/** Stop (or restart) using a payer name learned from the Bank Recd sheet. */
+export async function payerNameAction(id: string, status: 'active' | 'forgotten'): Promise<Result> {
+  const u = await requireUser(true);
+  return wrap(async () => { const { setPayerStatus } = await import('@/lib/learn'); await setPayerStatus(id, status, u.email); return status === 'forgotten' ? 'Forgotten' : 'Using it again'; });
 }
 
 // ---------- Bank lines → Tally ----------

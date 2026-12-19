@@ -117,3 +117,20 @@ export function checkStatement(st: Statement): string[] {
   if (st.unread) problems.push(`${st.unread} line(s) could not be read`);
   return problems;
 }
+
+/** The part of a bank narration that identifies who paid, stable from one payment to the next:
+ *  a UPI ID, or the sender name an IMPS or NEFT/RTGS credit carries. Null when the bank doesn't say
+ *  who paid (cash, cheque, Google Pay's merchant account) or the name is too short to be safe. */
+export function payerKey(desc: string): string | null {
+  const d = desc.replace(/\s+/g, ' ').trim();
+  if (/CASH ?DEP|CHQ ?DEP|CTS CLG|GOOGLE ?INDIA ?DIGITAL/i.test(d.replace(/ /g, ''))) return null;
+  // UPI: the sender's UPI ID (never our own account's virtual address)
+  if (/^UPI\//i.test(d)) {
+    const ids = [...d.replace(/ /g, '').matchAll(/([A-Za-z0-9._-]{3,}@[A-Za-z]{2,})/g)].map(m => m[1].replace(/^From:/i, ''))
+      .filter(v => !/^X+\d*@/i.test(v) && !/\.ifsc\./i.test(v) && !/yesb0000005/i.test(v));
+    return ids[0] ? ids[0].toUpperCase() : null;
+  }
+  const who = counterpartyOf(d);
+  if (!who || /^(NA|SELF)$/i.test(who) || who.replace(/[^A-Za-z0-9]/g, '').length < 5) return null;
+  return who.toUpperCase();
+}

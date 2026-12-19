@@ -5,6 +5,8 @@ import { syncIfStale } from '@/lib/banksync';
 import { dmy, inr } from '@/lib/money';
 import SyncStatus from '../sync-status';
 import Unmatched from './unmatched';
+import PayerNames from './payer-names';
+import { listPayerNames } from '@/lib/learn';
 
 export const dynamic = 'force-dynamic';
 
@@ -51,6 +53,7 @@ export default async function Dues() {
             invoices={due.map(d => ({ id: d.id, label: `${d.number} · ${d.acc_members?.short_name || d.bill_to.name} · ₹${inr(d.balance)}`, taxable: d.taxable }))} canWrite={u.role !== 'viewer'} />
         </>
       )}
+      <div style={{ marginTop: 24 }}><PayerNames rows={await listPayerNames()} canWrite={u.role !== 'viewer'} /></div>
     </>
   );
 }
