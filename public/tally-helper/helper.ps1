@@ -18,7 +18,7 @@
 param([switch]$Test)
 
 $ErrorActionPreference = 'Stop'
-$Version = '1.2.1'
+$Version = '1.3.0'
 $Dir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $Log = Join-Path $Dir 'helper.log'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
@@ -137,6 +137,14 @@ function Invoke-Tally([string]$xml) {
   return $resp
 }
 
+function Compress-Text([string]$text) {
+  $bytes = [System.Text.Encoding]::UTF8.GetBytes($text)
+  $ms = New-Object System.IO.MemoryStream
+  $gz = New-Object System.IO.Compression.GZipStream($ms, [System.IO.Compression.CompressionMode]::Compress)
+  $gz.Write($bytes, 0, $bytes.Length); $gz.Close()
+  return [Convert]::ToBase64String($ms.ToArray())
+}
+
 function Invoke-AOS([string]$action, $body) {
   $json = $body | ConvertTo-Json -Depth 5 -Compress
   $text = Invoke-Http "$Url/api/tally/export?action=$action" $json 'application/json; charset=utf-8' @{ 'x-agent-token' = $Key } $AosTimeoutMs
@@ -176,9 +184,17 @@ function Invoke-Pass {
     $sw = [Diagnostics.Stopwatch]::StartNew()
     try { $res = @{ id = $job.id; ok = $true; response = (Invoke-Tally ([string]$job.request)); ms = $sw.ElapsedMilliseconds } }
     catch { $res = @{ id = $job.id; ok = $false; error = [string]$_; ms = $sw.ElapsedMilliseconds } }
-    Invoke-AOS 'result' $res | Out-Null
+    # Big answers go compressed (Accounts OS takes at most ~4 MB a request; Tally's XML shrinks ~10x).
+    if ($res.ok -and $res.response.Length -gt 200000) { $res.responseGz = Compress-Text $res.response; $res.chars = $res.response.Length; $res.Remove('response') }
+    try { Invoke-AOS 'result' $res | Out-Null }
+    catch {
+      # Say why, so the job shows as failed in Settings instead of hanging as running.
+      $why = 'Could not send Tally''s answer to Accounts OS: ' + $_
+      Invoke-AOS 'result' @{ id = $job.id; ok = $false; error = $why; ms = $res.ms } | Out-Null
+      $res = @{ ok = $false; error = $why; ms = $res.ms }
+    }
     if (-not $res.ok -and $res.error -match 'timed out|not open') { $script:DiscoveredAt = [datetime]::MinValue }   # look again next time
-    Write-Log ('Job {0}: {1} ({2} ms)' -f $job.id, $(if ($res.ok) { 'answered, ' + $res.response.Length + ' characters' } else { 'failed - ' + $res.error }), $res.ms)
+    Write-Log ('Job {0}: {1} ({2} ms)' -f $job.id, $(if ($res.ok) { 'answered, ' + $(if ($res.chars) { $res.chars } else { $res.response.Length }) + ' characters' } else { 'failed - ' + $res.error }), $res.ms)
   }
   return $wait
 }

@@ -1,3 +1,4 @@
+import { gunzipSync } from 'zlib';
 import 'server-only';
 import { createHash, randomBytes } from 'crypto';
 import { allRows, audit, db, must } from './db';
@@ -8,7 +9,7 @@ import { suggestLedger } from './ledgermatch';
 // runs the jobs it is given against TallyPrime (localhost:9000), and posts Tally's raw answer to ?action=result.
 // All the thinking happens here; the helper only relays. Stage 1: read-only jobs (companies, ledgers + balances).
 
-export const HELPER_VERSION = '1.2.1';   // public/tally-helper/helper.ps1 — helpers from 1.1.0 update themselves to this
+export const HELPER_VERSION = '1.3.0';   // public/tally-helper/helper.ps1 — helpers from 1.1.0 update themselves to this
 // Ledger names change rarely; balances are what Dues compares. Asking Tally for every ledger's balance at once took
 // over 100 s on Dinesh's PC (21 Dec), so names and debtor balances are separate reads.
 const BANK_EVERY_H = 6, BANK_RECENT_DAYS = 60, LEDGERS_EVERY_H = 6, BALANCES_EVERY_H = 2, SALES_EVERY_H = 3, SALES_RECENT_DAYS = 60, SALES_FULL_EVERY_H = 20, PLAN_EVERY_MIN = 10, COMPANIES_EVERY_H = 0.25,   // open companies: cheap (0.01 s), so a company Dinesh opens links within 15 min
@@ -161,7 +162,7 @@ async function plan(agent: Agent, open: Job[], reports: boolean) {
       const last = must(await db().from('acc_tally_jobs').select('finished_at').eq('entity_id', e.id).eq('kind', 'bank').in('status', ['done', 'failed']).gte('finished_at', hoursAgo(BANK_EVERY_H)).limit(1), 'last bank read') as unknown[];
       if (!last.length) {
         const recent = new Date(Date.now() + 5.5 * 3600e3 - BANK_RECENT_DAYS * 86400e3).toISOString().slice(0, 10);
-        await enqueue('bank', e.id, bankVouchersRequest(e.tally_company, recent, todayIST()), 'schedule');
+        await enqueue('bank', e.id, bankVouchersRequest(e.tally_company, e.tally_bank_ledger, recent, todayIST()), 'schedule');
       }
     }
     // Sales vouchers, for businesses billed from Accounts OS: compared with the invoice register, and keeps numbering in step.
@@ -188,8 +189,10 @@ const newer = (a: string, b?: string) => {
 };
 
 /** Tally's answer to one job. */
-export async function result(agent: Agent, b: { id?: string; ok?: boolean; response?: string; error?: string; ms?: number }) {
+export async function result(agent: Agent, b: { id?: string; ok?: boolean; response?: string; responseGz?: string; error?: string; ms?: number }) {
   if (!b.id) throw new Error('id is required');
+  // Helper 1.3+ sends big answers gzipped and base64-encoded.
+  if (typeof b.responseGz === 'string' && typeof b.response !== 'string') b.response = gunzipSync(Buffer.from(b.responseGz, 'base64')).toString('utf8');
   const job = must(await db().from('acc_tally_jobs').select('id,entity_id,kind,status,request,attempts,agent_id,created_at').eq('id', b.id).maybeSingle(), 'job') as Job | null;
   if (!job || job.agent_id !== agent.id) throw new Error('Unknown job');
   must(await db().from('acc_tally_agents').update({ last_seen: new Date().toISOString() }).eq('id', agent.id), 'seen');

@@ -104,7 +104,7 @@ const be = parseBankEntries(bankXml, 'YES Bank');
 eq('bank: only vouchers touching the bank', be.map(b => b.guid), ['r1', 'p1']);
 eq('bank: receipt is money in, with the other side', [be[0].amountIn, be[0].amountOut, be[0].ledgers, be[0].narration, be[0].number], [9885.67, 0, [{ ledger: 'Razorpay Settlements', amount: 9885.67 }], 'NEFT Cr RAZORPAY & co', '812']);
 eq('bank: payment is money out', [be[1].amountIn, be[1].amountOut, be[1].ledgers[0].ledger], [0, 74265, 'GST Payable']);
-const bq = bankVouchersRequest('The Stubborn Baker', '2026-10-01', '2026-12-21');
+const bq = bankVouchersRequest('The Stubborn Baker', 'YES Bank', '2026-10-01', '2026-12-21');
 eq('bank request: Export only, bank-type vouchers', /<TALLYREQUEST>Export<\/TALLYREQUEST>/.test(bq) && bq.includes('$$IsReceipt:$VoucherTypeName') && !/Import/i.test(bq), true);
 
 if (fail) { console.log(`\n${fail} failed`); process.exit(1); }

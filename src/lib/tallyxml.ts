@@ -153,14 +153,20 @@ export function invoiceNo(number: string | null, prefix: string) {
 }
 
 /** Receipt, Payment, Contra and Journal vouchers between two dates, with every ledger line and the narration. */
-export function bankVouchersRequest(company: string, from: string, to: string) {
+export function bankVouchersRequest(company: string, bankLedger: string, from: string, to: string) {
+  // Only vouchers with a line on the bank ledger, inside the dates: a business's other receipts and journals
+  // (sales, cash, adjustments) can run to megabytes and are not needed here.
+  const led = esc(bankLedger);
   return `<ENVELOPE><HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST><TYPE>Collection</TYPE><ID>AOSBank</ID></HEADER>` +
     `<BODY><DESC><STATICVARIABLES><SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT><SVCURRENTCOMPANY>${esc(company)}</SVCURRENTCOMPANY>` +
     `<SVFROMDATE>${ymd(from)}</SVFROMDATE><SVTODATE>${ymd(to)}</SVTODATE></STATICVARIABLES><TDL><TDLMESSAGE>` +
     `<COLLECTION NAME="AOSBank" ISMODIFY="No"><TYPE>Voucher</TYPE>` +
     `<FETCH>GUID,Date,VoucherNumber,VoucherTypeName,Narration,IsCancelled,AllLedgerEntries.LedgerName,AllLedgerEntries.Amount</FETCH>` +
-    `<FILTER>AOSIsBankType</FILTER></COLLECTION>` +
+    `<FILTER>AOSIsBankType,AOSInDates,AOSHasBank</FILTER></COLLECTION>` +
     `<SYSTEM TYPE="Formulae" NAME="AOSIsBankType">$$IsReceipt:$VoucherTypeName OR $$IsPayment:$VoucherTypeName OR $$IsContra:$VoucherTypeName OR $$IsJournal:$VoucherTypeName</SYSTEM>` +
+    `<SYSTEM TYPE="Formulae" NAME="AOSInDates">$Date &gt;= ##SVFromDate AND $Date &lt;= ##SVToDate</SYSTEM>` +
+    `<SYSTEM TYPE="Formulae" NAME="AOSHasBank">$$FilterCount:AllLedgerEntries:AOSBankLine &gt; 0</SYSTEM>` +
+    `<SYSTEM TYPE="Formulae" NAME="AOSBankLine">$LedgerName = "${led}"</SYSTEM>` +
     `</TDLMESSAGE></TDL></DESC></BODY></ENVELOPE>`;
 }
 
