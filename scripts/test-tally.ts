@@ -1,5 +1,5 @@
 // Tally XML: requests stay read-only, and answers in the shapes TallyPrime sends parse correctly.
-import { amount, balancesRequest, companiesRequest, esc, invoiceNo, ledgersRequest, parseVouchers, requestRange, salesRequest, matchCompany, parseCompanies, parseLedgers, tallyError, unesc } from '../src/lib/tallyxml';
+import { amount, balancesRequest, bankVouchersRequest, parseBankEntries, companiesRequest, esc, invoiceNo, ledgersRequest, parseVouchers, requestRange, salesRequest, matchCompany, parseCompanies, parseLedgers, tallyError, unesc } from '../src/lib/tallyxml';
 
 let fail = 0;
 const eq = (what: string, got: unknown, want: unknown) => {
@@ -86,6 +86,26 @@ eq('other prefix is not ours', invoiceNo('TSB/12/26-27', 'FTG'), null);
 const sr = salesRequest('FIND THE GAP', '2026-04-01', '2026-12-21');
 eq('sales request is an Export, sales only', /<TALLYREQUEST>Export<\/TALLYREQUEST>/.test(sr) && sr.includes('$$IsSales:$VoucherTypeName') && !/Import/i.test(sr), true);
 eq('range read back', requestRange(sr), { from: '2026-04-01', to: '2026-12-21' });
+
+// Bank vouchers: only those touching the bank ledger; money in = bank debited (negative in Tally's XML).
+const bankXml = `<ENVELOPE><BODY><DESC><CMPINFO><COMPANY>0</COMPANY></CMPINFO></DESC><DATA><COLLECTION>
+<VOUCHER REMOTEID="r1" VCHTYPE="Receipt"><GUID>r1</GUID><DATE>20261219</DATE><VOUCHERTYPENAME>Receipt</VOUCHERTYPENAME><VOUCHERNUMBER>812</VOUCHERNUMBER>
+ <NARRATION>NEFT Cr RAZORPAY &amp; co</NARRATION><ISCANCELLED>No</ISCANCELLED>
+ <ALLLEDGERENTRIES.LIST><LEDGERNAME>Razorpay Settlements</LEDGERNAME><AMOUNT>9885.67</AMOUNT><BILLALLOCATIONS.LIST><NAME>x</NAME><AMOUNT>9885.67</AMOUNT></BILLALLOCATIONS.LIST></ALLLEDGERENTRIES.LIST>
+ <ALLLEDGERENTRIES.LIST><LEDGERNAME>YES Bank</LEDGERNAME><AMOUNT>-9885.67</AMOUNT></ALLLEDGERENTRIES.LIST></VOUCHER>
+<VOUCHER REMOTEID="p1" VCHTYPE="Payment"><GUID>p1</GUID><DATE>20261218</DATE><VOUCHERTYPENAME>Payment</VOUCHERTYPENAME>
+ <ALLLEDGERENTRIES.LIST><LEDGERNAME>GST Payable</LEDGERNAME><AMOUNT>-74265.00</AMOUNT></ALLLEDGERENTRIES.LIST>
+ <ALLLEDGERENTRIES.LIST><LEDGERNAME>YES Bank</LEDGERNAME><AMOUNT>74265.00</AMOUNT></ALLLEDGERENTRIES.LIST></VOUCHER>
+<VOUCHER REMOTEID="j1" VCHTYPE="Journal"><GUID>j1</GUID><DATE>20261218</DATE><VOUCHERTYPENAME>Journal</VOUCHERTYPENAME>
+ <ALLLEDGERENTRIES.LIST><LEDGERNAME>Rent</LEDGERNAME><AMOUNT>-500</AMOUNT></ALLLEDGERENTRIES.LIST>
+ <ALLLEDGERENTRIES.LIST><LEDGERNAME>Landlord</LEDGERNAME><AMOUNT>500</AMOUNT></ALLLEDGERENTRIES.LIST></VOUCHER>
+</COLLECTION></DATA></BODY></ENVELOPE>`;
+const be = parseBankEntries(bankXml, 'YES Bank');
+eq('bank: only vouchers touching the bank', be.map(b => b.guid), ['r1', 'p1']);
+eq('bank: receipt is money in, with the other side', [be[0].amountIn, be[0].amountOut, be[0].ledgers, be[0].narration, be[0].number], [9885.67, 0, [{ ledger: 'Razorpay Settlements', amount: 9885.67 }], 'NEFT Cr RAZORPAY & co', '812']);
+eq('bank: payment is money out', [be[1].amountIn, be[1].amountOut, be[1].ledgers[0].ledger], [0, 74265, 'GST Payable']);
+const bq = bankVouchersRequest('The Stubborn Baker', '2026-10-01', '2026-12-21');
+eq('bank request: Export only, bank-type vouchers', /<TALLYREQUEST>Export<\/TALLYREQUEST>/.test(bq) && bq.includes('$$IsReceipt:$VoucherTypeName') && !/Import/i.test(bq), true);
 
 if (fail) { console.log(`\n${fail} failed`); process.exit(1); }
 console.log('\nall Tally XML tests passed');

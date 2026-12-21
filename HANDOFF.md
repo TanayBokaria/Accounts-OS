@@ -247,4 +247,8 @@ Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS.
   - **Tally sales reads.** The full year is read once per 20 h (`result.full`); other reads cover the last 60 days.
   - **Indexes.** 6 foreign-key indexes added, as Supabase's advisor suggested.
   - **Not done, by choice:** scoping the PDF fonts to the PDF routes (risk to sending), and skipping lint in builds.
+- **21 Dec 2026: TSB setup, part 1 (migration 0012).**
+  - New Tally read `bank`: Receipt, Payment, Contra and Journal vouchers that touch the business's `tally_bank_ledger`, with narration and the other ledgers. Stored in `acc_tally_bank_entries` as amount_in/out.
+  - Scheduled every 6 h (last 60 days) for businesses with the `bank` module.
+  - Uses: learning Dinesh's ledgers from history, and telling which statement lines are already in Tally.
 

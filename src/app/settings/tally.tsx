@@ -11,7 +11,7 @@ const when = (iso: string | null) => {
   if (m < 60) return `${m} min ago`;
   return new Date(iso).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' });
 };
-const WHAT: Record<string, string> = { companies: 'Open companies', ledgers: 'Ledger names', balances: 'Debtor balances', sales: 'Sales invoices' };
+const WHAT: Record<string, string> = { companies: 'Open companies', ledgers: 'Ledger names', balances: 'Debtor balances', sales: 'Sales invoices', bank: 'Bank entries' };
 
 /** Settings → Tally: the helper on Dinesh's PC, which company is which business, and the latest reads. */
 export default function TallyCard({ s, isAdmin, canWrite }: { s: TallyStatus; isAdmin: boolean; canWrite: boolean }) {
@@ -76,7 +76,7 @@ export default function TallyCard({ s, isAdmin, canWrite }: { s: TallyStatus; is
                 <td className="small when">{when(j.created_at)}</td>
                 <td className="small">{j.entity ? `${j.entity} · ` : ''}{WHAT[j.kind] || j.kind}</td>
                 <td><span className={`pill ${j.status === 'done' ? 'paid' : j.status === 'failed' ? 'unpaid' : 'draft'}`}>{j.status === 'queued' ? 'waiting for PC' : j.status}</span></td>
-                <td className="small">{j.error || (j.result && 'count' in j.result ? `${j.result.count} ledgers` : j.result && 'debtors' in j.result ? `${j.result.debtors} debtors` : j.result && 'vouchers' in j.result ? `${j.result.vouchers} invoices` : j.result && 'companies' in j.result ? `${(j.result.companies as string[]).length} open` : '')}{j.ms ? <span className="muted"> · {Math.round(j.ms / 100) / 10} s</span> : null}</td>
+                <td className="small">{j.error || (j.result && 'count' in j.result ? `${j.result.count} ledgers` : j.result && 'debtors' in j.result ? `${j.result.debtors} debtors` : j.result && 'vouchers' in j.result ? `${j.result.vouchers} invoices` : j.result && 'entries' in j.result ? `${j.result.entries} bank entries` : j.result && 'companies' in j.result ? `${(j.result.companies as string[]).length} open` : '')}{j.ms ? <span className="muted"> · {Math.round(j.ms / 100) / 10} s</span> : null}</td>
               </tr>))}
             </tbody>
           </table>

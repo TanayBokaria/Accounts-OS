@@ -151,3 +151,47 @@ export function invoiceNo(number: string | null, prefix: string) {
   const m = (number || '').trim().match(new RegExp(`^${prefix.replace(/[^A-Za-z0-9]/g, '')}\\s*[/-]\\s*0*(\\d+)\\s*[/-]\\s*(\\d{2})\\s*-\\s*(\\d{2})$`, 'i'));
   return m ? { seq: Number(m[1]), fy: `${m[2]}-${m[3]}` } : null;
 }
+
+/** Receipt, Payment, Contra and Journal vouchers between two dates, with every ledger line and the narration. */
+export function bankVouchersRequest(company: string, from: string, to: string) {
+  return `<ENVELOPE><HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST><TYPE>Collection</TYPE><ID>AOSBank</ID></HEADER>` +
+    `<BODY><DESC><STATICVARIABLES><SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT><SVCURRENTCOMPANY>${esc(company)}</SVCURRENTCOMPANY>` +
+    `<SVFROMDATE>${ymd(from)}</SVFROMDATE><SVTODATE>${ymd(to)}</SVTODATE></STATICVARIABLES><TDL><TDLMESSAGE>` +
+    `<COLLECTION NAME="AOSBank" ISMODIFY="No"><TYPE>Voucher</TYPE>` +
+    `<FETCH>GUID,Date,VoucherNumber,VoucherTypeName,Narration,IsCancelled,AllLedgerEntries.LedgerName,AllLedgerEntries.Amount</FETCH>` +
+    `<FILTER>AOSIsBankType</FILTER></COLLECTION>` +
+    `<SYSTEM TYPE="Formulae" NAME="AOSIsBankType">$$IsReceipt:$VoucherTypeName OR $$IsPayment:$VoucherTypeName OR $$IsContra:$VoucherTypeName OR $$IsJournal:$VoucherTypeName</SYSTEM>` +
+    `</TDLMESSAGE></TDL></DESC></BODY></ENVELOPE>`;
+}
+
+export type BankEntry = { guid: string; date: string | null; vtype: string | null; number: string | null; narration: string | null; cancelled: boolean;
+  amountIn: number; amountOut: number; ledgers: { ledger: string; amount: number }[] };
+
+/** The vouchers that touch `bankLedger`, as money into / out of the bank plus the other ledgers. Others are dropped. */
+export function parseBankEntries(xml: string, bankLedger: string): BankEntry[] {
+  const err = tallyError(xml);
+  if (err) throw new Error(`Tally: ${err}`);
+  const out: BankEntry[] = [];
+  for (const m of xml.matchAll(/<VOUCHER\b([^>]*)>([\s\S]*?)<\/VOUCHER>/gi)) {
+    const attrs = m[1], body = m[2], own = withoutLists(body);
+    const guid = field(own, 'GUID') || (attrs.match(/\bREMOTEID="([^"]*)"/i)?.[1] ?? '');
+    if (!guid) continue;
+    const entries = [...body.matchAll(/<ALLLEDGERENTRIES\.LIST\b[^>]*>([\s\S]*?)<\/ALLLEDGERENTRIES\.LIST>/gi)].map(e => {
+      const o = withoutLists(e[1]);
+      return { ledger: field(o, 'LEDGERNAME'), amount: amount(field(o, 'AMOUNT')) ?? 0 };
+    }).filter(e => e.ledger);
+    const bank = entries.filter(e => e.ledger === bankLedger);
+    if (!bank.length) continue;
+    const net = bank.reduce((t, e) => t + e.amount, 0);   // Tally: debit (money in) is negative
+    const date = field(own, 'DATE').match(/^(\d{4})(\d{2})(\d{2})$/);
+    out.push({
+      guid, date: date ? `${date[1]}-${date[2]}-${date[3]}` : null,
+      vtype: field(own, 'VOUCHERTYPENAME') || (attrs.match(/\bVCHTYPE="([^"]*)"/i)?.[1] ?? null),
+      number: field(own, 'VOUCHERNUMBER') || null, narration: field(own, 'NARRATION') || null,
+      cancelled: /^yes$/i.test(field(own, 'ISCANCELLED')),
+      amountIn: net < 0 ? Math.round(-net * 100) / 100 : 0, amountOut: net > 0 ? Math.round(net * 100) / 100 : 0,
+      ledgers: entries.filter(e => e.ledger !== bankLedger).map(e => ({ ledger: e.ledger, amount: Math.round(e.amount * 100) / 100 })),
+    });
+  }
+  return out;
+}

@@ -1,7 +1,7 @@
 import 'server-only';
 import { createHash, randomBytes } from 'crypto';
 import { allRows, audit, db, must } from './db';
-import { balancesRequest, companiesRequest, fyStart, invoiceNo, ledgersRequest, matchCompany, parseCompanies, parseLedgers, parseVouchers, requestRange, salesRequest } from './tallyxml';
+import { balancesRequest, bankVouchersRequest, companiesRequest, parseBankEntries, fyStart, invoiceNo, ledgersRequest, matchCompany, parseCompanies, parseLedgers, parseVouchers, requestRange, salesRequest } from './tallyxml';
 import { suggestLedger } from './ledgermatch';
 
 // The Tally helper on Dinesh's PC. It polls POST /api/tally/export?action=poll every minute while the PC is on,
@@ -11,22 +11,22 @@ import { suggestLedger } from './ledgermatch';
 export const HELPER_VERSION = '1.2.1';   // public/tally-helper/helper.ps1 — helpers from 1.1.0 update themselves to this
 // Ledger names change rarely; balances are what Dues compares. Asking Tally for every ledger's balance at once took
 // over 100 s on Dinesh's PC (21 Dec), so names and debtor balances are separate reads.
-const LEDGERS_EVERY_H = 6, BALANCES_EVERY_H = 2, SALES_EVERY_H = 3, SALES_RECENT_DAYS = 60, SALES_FULL_EVERY_H = 20, PLAN_EVERY_MIN = 10, COMPANIES_EVERY_H = 0.25,   // open companies: cheap (0.01 s), so a company Dinesh opens links within 15 min
+const BANK_EVERY_H = 6, BANK_RECENT_DAYS = 60, LEDGERS_EVERY_H = 6, BALANCES_EVERY_H = 2, SALES_EVERY_H = 3, SALES_RECENT_DAYS = 60, SALES_FULL_EVERY_H = 20, PLAN_EVERY_MIN = 10, COMPANIES_EVERY_H = 0.25,   // open companies: cheap (0.01 s), so a company Dinesh opens links within 15 min
   STALE_MIN = 10, MAX_ATTEMPTS = 3, PER_POLL = 1;   // one read at a time: Tally serves requests one by one and Dinesh's screen waits while it does
 
 export type Agent = {
   id: string; name: string; created_by: string; created_at: string; revoked_at: string | null; last_seen: string | null;
   version: string | null; host: string | null; tally_up: boolean | null; tally_info: string | null; companies: string[] | null; companies_at: string | null; planned_at?: string | null;
 };
-type Ent = { id: string; code: string; name: string; tally_company: string | null; modules: string[] | null; invoice_prefix: string | null };
-type Job = { id: string; entity_id: string | null; kind: 'companies' | 'ledgers' | 'balances' | 'sales'; status: string; request: string; attempts: number; agent_id: string | null; created_at: string; picked_at?: string | null };
+type Ent = { id: string; code: string; name: string; tally_company: string | null; modules: string[] | null; invoice_prefix: string | null; tally_bank_ledger: string | null };
+type Job = { id: string; entity_id: string | null; kind: 'companies' | 'ledgers' | 'balances' | 'sales' | 'bank'; status: string; request: string; attempts: number; agent_id: string | null; created_at: string; picked_at?: string | null };
 
 const hash = (key: string) => createHash('sha256').update(key).digest('hex');
 const hoursAgo = (h: number) => new Date(Date.now() - h * 3600e3).toISOString();
 export const todayIST = () => new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);
 
 async function entities(): Promise<Ent[]> {
-  return must(await db().from('acc_entities').select('id,code,name,tally_company,modules,invoice_prefix').order('code'), 'entities') as Ent[];
+  return must(await db().from('acc_entities').select('id,code,name,tally_company,modules,invoice_prefix,tally_bank_ledger').order('code'), 'entities') as Ent[];
 }
 
 /** A new key for the helper. Only one helper is active at a time, so older keys stop working. The key is shown once. */
@@ -57,7 +57,7 @@ async function openJobs(): Promise<Job[]> {
   return must(await db().from('acc_tally_jobs').select('id,entity_id,kind,status,request,attempts,agent_id,created_at,picked_at').in('status', ['queued', 'running']).order('created_at'), 'open jobs') as Job[];
 }
 
-async function enqueue(kind: Job['kind'], entityId: string | null, request: string, actor: string) {
+export async function enqueue(kind: Job['kind'], entityId: string | null, request: string, actor: string) {
   must(await db().from('acc_tally_jobs').insert({ kind, entity_id: entityId, request, requested_by: actor }), 'enqueue');
 }
 
@@ -156,6 +156,14 @@ async function plan(agent: Agent, open: Job[], reports: boolean) {
       if (failed.length) continue;
       if (!last || last[col] < hoursAgo(every)) await enqueue(kind, e.id, kind === 'ledgers' ? ledgersRequest(e.tally_company) : balancesRequest(e.tally_company, todayIST()), 'schedule');
     }
+    // Bank vouchers (last 60 days), for businesses whose bank statements come in: which lines are already in Tally.
+    if (e.modules?.includes('bank') && e.tally_bank_ledger && !open.some(j => j.kind === 'bank' && j.entity_id === e.id)) {
+      const last = must(await db().from('acc_tally_jobs').select('finished_at').eq('entity_id', e.id).eq('kind', 'bank').in('status', ['done', 'failed']).gte('finished_at', hoursAgo(BANK_EVERY_H)).limit(1), 'last bank read') as unknown[];
+      if (!last.length) {
+        const recent = new Date(Date.now() + 5.5 * 3600e3 - BANK_RECENT_DAYS * 86400e3).toISOString().slice(0, 10);
+        await enqueue('bank', e.id, bankVouchersRequest(e.tally_company, recent, todayIST()), 'schedule');
+      }
+    }
     // Sales vouchers, for businesses billed from Accounts OS: compared with the invoice register, and keeps numbering in step.
     if (e.modules?.includes('billing') && !open.some(j => j.kind === 'sales' && j.entity_id === e.id)) {
       const last = must(await db().from('acc_tally_vouchers').select('synced_at').eq('entity_id', e.id).order('synced_at', { ascending: false }).limit(1).maybeSingle(), 'last sales') as { synced_at: string } | null;
@@ -201,6 +209,17 @@ export async function result(agent: Agent, b: { id?: string; ok?: boolean; respo
     const entityId = job.entity_id!;
     const ledgers = parseLedgers(b.response);
     const at = new Date().toISOString();
+    if (job.kind === 'bank') {
+      const ent = (await entities()).find(x => x.id === entityId)!;
+      const rows = parseBankEntries(b.response, ent.tally_bank_ledger || '');
+      const { from, to } = requestRange(job.request);
+      for (let i = 0; i < rows.length; i += 500)
+        must(await db().from('acc_tally_bank_entries').upsert(rows.slice(i, i + 500).map(r => ({ entity_id: entityId, guid: r.guid, vdate: r.date, vtype: r.vtype, number: r.number, narration: r.narration, amount_in: r.amountIn, amount_out: r.amountOut, ledgers: r.ledgers, cancelled: r.cancelled, synced_at: at })), { onConflict: 'entity_id,guid' }), 'bank entries');
+      if (from && to) must(await db().from('acc_tally_bank_entries').delete().eq('entity_id', entityId).gte('vdate', from).lte('vdate', to).lt('synced_at', at), 'drop old bank entries');
+      await audit('tally helper', 'tally.bank', 'entity', entityId, { entries: rows.length, from, to });
+      await finish({ status: 'done', result: { entries: rows.length, from, to } });
+      return { ok: true };
+    }
     if (job.kind === 'sales') {
       const vouchers = parseVouchers(b.response);
       const { from, to } = requestRange(job.request);
