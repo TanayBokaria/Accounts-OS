@@ -1,4 +1,5 @@
 import { gunzipSync } from 'zlib';
+import { learnFromTally } from './banklearn';
 import 'server-only';
 import { createHash, randomBytes } from 'crypto';
 import { allRows, audit, db, must } from './db';
@@ -220,7 +221,10 @@ export async function result(agent: Agent, b: { id?: string; ok?: boolean; respo
         must(await db().from('acc_tally_bank_entries').upsert(rows.slice(i, i + 500).map(r => ({ entity_id: entityId, guid: r.guid, vdate: r.date, vtype: r.vtype, number: r.number, narration: r.narration, amount_in: r.amountIn, amount_out: r.amountOut, ledgers: r.ledgers, cancelled: r.cancelled, synced_at: at })), { onConflict: 'entity_id,guid' }), 'bank entries');
       if (from && to) must(await db().from('acc_tally_bank_entries').delete().eq('entity_id', entityId).gte('vdate', from).lte('vdate', to).lt('synced_at', at), 'drop old bank entries');
       await audit('tally helper', 'tally.bank', 'entity', entityId, { entries: rows.length, from, to });
-      await finish({ status: 'done', result: { entries: rows.length, from, to } });
+      // Learn from what Dinesh entered: mark lines already in Tally, save/refresh rules. Never fails the read.
+      let learned: unknown = null;
+      try { learned = await learnFromTally(entityId); } catch (err) { learned = { error: (err as Error).message }; }
+      await finish({ status: 'done', result: { entries: rows.length, from, to, learned } });
       return { ok: true };
     }
     if (job.kind === 'sales') {

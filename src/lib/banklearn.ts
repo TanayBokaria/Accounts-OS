@@ -1,0 +1,164 @@
+// Learns from what Dinesh has already entered in Tally, after each Tally bank read (every 6 h):
+//  1. bank lines he entered straight in Tally are marked "already in Tally", so they don't wait as pending
+//     and can't be imported twice;
+//  2. where he has put the same kind of line into the same ledger every time (at least twice), a rule is saved,
+//     so the next such line comes up filled in;
+//  3. a rule learned this way follows him when he starts using a different ledger.
+// Rules Dinesh (or anyone) saved by hand are never changed, and a rule someone turned off is never learned again
+// (it stays in the table with an empty ledger). Read only: nothing is written to Tally.
+import { db, must, allRows, audit } from './db';
+import { compact, ruleMatches } from './tally';
+import { payerKey, counterpartyOf } from './statement';
+
+export const LEARNED_BY = 'Learned from Tally (auto)';
+const isLearned = (by: string | null) => !!by && /^Learned from Tally/.test(by);
+const MIN_USES = 2, MIN_SHARE = 0.95, MATCH_DAYS = 5, LOOKBACK_DAYS = 365, RECENT_DAYS = 180;
+// Narration words that change the ledger for the same person (salary vs advance vs bonus, rent).
+const KINDS = ['SALARY + ADV', 'SALARY', 'BONUS', 'RENT', 'ADVANCE'];
+// Words that say nothing about who was paid.
+const GENERIC = /^(UPI|IMPS|NEFT|RTGS|NEFTCR|RTGSCR|FROM|PAYMENT|TRANSFER|RETURN|REFUND|INTERNALTRANSFER|NA|SELF|SALARY|BONUS|RENT|ADVANCE)$/;
+
+type Txn = { id: string; txn_date: string; description: string; deposit: number; withdrawal: number; exported_at: string | null };
+type Entry = { guid: string; vdate: string; vtype: string | null; amount_in: number; amount_out: number; ledgers: { ledger: string; amount: number }[]; cancelled: boolean };
+type Pair = { t: Txn; e: Entry; dir: 'in' | 'out'; c: string; ledger: string | null; vtype: string | null };
+
+const days = (a: string, b: string) => Math.abs(Date.parse(a) - Date.parse(b)) / 864e5;
+const ago = (n: number) => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10);
+
+/** Each bank line with the Tally voucher for it: same direction and amount, within 5 days, nearest date first. */
+export function matchLines(txns: Txn[], entries: Entry[]) {
+  const byKey = new Map<string, Entry[]>();
+  for (const e of entries) {
+    if (e.cancelled) continue;
+    const amt = Number(e.amount_in) > 0 ? Number(e.amount_in) : Number(e.amount_out);
+    const k = `${Number(e.amount_in) > 0 ? 'in' : 'out'}|${amt.toFixed(2)}`;
+    byKey.set(k, [...(byKey.get(k) || []), e]);
+  }
+  const used = new Set<string>(), pairs: { t: Txn; e: Entry }[] = [];
+  for (const t of [...txns].sort((a, b) => a.txn_date.localeCompare(b.txn_date))) {
+    const amt = t.deposit > 0 ? t.deposit : t.withdrawal;
+    const cands = (byKey.get(`${t.deposit > 0 ? 'in' : 'out'}|${Number(amt).toFixed(2)}`) || [])
+      .filter(e => !used.has(e.guid) && days(e.vdate, t.txn_date) <= MATCH_DAYS)
+      .sort((a, b) => days(a.vdate, t.txn_date) - days(b.vdate, t.txn_date));
+    if (cands[0]) { used.add(cands[0].guid); pairs.push({ t, e: cands[0] }); }
+  }
+  return pairs;
+}
+
+/** Texts that could identify a line: the payer's UPI ID or bank name, the narration's wordy parts, and name + kind. */
+export function candidates(desc: string): string[] {
+  const out = new Set<string>();
+  const k = payerKey(desc); if (k) out.add(k);
+  const cp = counterpartyOf(desc);
+  if (cp && !/^(NA|SELF)$/i.test(cp)) {
+    out.add(cp.toUpperCase());
+    for (const kind of KINDS) if (ruleMatches(kind, compact(desc))) out.add(`${cp.toUpperCase()} + ${kind}`);
+  }
+  for (const seg of desc.split('/')) { const s = seg.trim(); if (s && !/\d{5,}/.test(s)) out.add(s.toUpperCase()); }
+  const lead = desc.replace(/[0-9].*$/, '').trim(); if (lead) out.add(lead.toUpperCase());
+  return [...out].filter(x => {
+    const parts = x.split(' + ').map(compact);
+    return parts[0].length >= 6 && !GENERIC.test(parts[0]) && (x.includes('@') || !/BANK/.test(parts[0])) && !/\b20\d\d\b/.test(x);
+  });
+}
+
+/** Rules that pass: ≥2 lines, ≥95% to one ledger, and still right once the longer rules have had their turn. */
+export function learnRules(pairs: Pair[], existing: { match_text: string; direction: string; ledger: string }[]) {
+  const usable = pairs.filter(p => p.ledger);
+  // Only candidates that at least two lines with the same ledger produced are worth scanning for.
+  const seen = new Map<string, { key: string; dir: 'in' | 'out'; ledger: string; n: number }>();
+  for (const p of usable) for (const key of candidates(p.t.description)) {
+    const id = `${p.dir}|${key}|${p.ledger}`; const s = seen.get(id) || { key, dir: p.dir, ledger: p.ledger!, n: 0 }; s.n++; seen.set(id, s);
+  }
+  const good: { key: string; dir: 'in' | 'out'; ledger: string; vtype: string | null; total: number; n: number }[] = [];
+  const done = new Set<string>();
+  for (const s of seen.values()) {
+    if (s.n < MIN_USES || done.has(`${s.dir}|${s.key}`)) continue;
+    done.add(`${s.dir}|${s.key}`);
+    const hits = usable.filter(p => p.dir === s.dir && ruleMatches(s.key, p.c));
+    const byLed = new Map<string, number>(); for (const h of hits) byLed.set(h.ledger!, (byLed.get(h.ledger!) || 0) + 1);
+    const [ledger, n] = [...byLed.entries()].sort((a, b) => b[1] - a[1])[0];
+    if (n < MIN_USES || n / hits.length < MIN_SHARE) continue;
+    const vt = new Map<string, number>(); for (const h of hits) if (h.ledger === ledger && h.vtype) vt.set(h.vtype, (vt.get(h.vtype) || 0) + 1);
+    const top = [...vt.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || null;
+    good.push({ key: s.key, dir: s.dir, ledger, vtype: top && !/^(receipt|payment|bank receipt|bank payment)$/i.test(top) ? top : null, total: hits.length, n });
+  }
+  // For each line, keep the best rule that gets it right: most certain, then a readable name over a masked account number, then widest.
+  const chosen = new Map<string, typeof good[0]>();
+  for (const p of usable) {
+    const ok = good.filter(g => g.dir === p.dir && g.ledger === p.ledger && ruleMatches(g.key, p.c))
+      .sort((a, b) => b.n / b.total - a.n / a.total || Number(/XXX/.test(a.key)) - Number(/XXX/.test(b.key)) || b.total - a.total || a.key.length - b.key.length);
+    if (ok[0]) chosen.set(`${ok[0].dir}|${ok[0].key}`, ok[0]);
+  }
+  // Check them the way the Bank page applies rules (longest first, alongside the rules already saved); drop any that misfire.
+  let rules = [...chosen.values()];
+  for (let round = 0; round < 4; round++) {
+    const all = [...rules.map(r => ({ ...r, mine: true })), ...existing.map(r => ({ key: r.match_text, dir: r.direction, ledger: r.ledger, mine: false }))]
+      .sort((a, b) => b.key.length - a.key.length);
+    const score = new Map<string, { right: number; wrong: number }>();
+    for (const p of usable) {
+      const r = all.find(r => (r.dir === p.dir || r.dir === 'any') && ruleMatches(r.key, p.c));
+      if (!r || !r.mine) continue;
+      const s = score.get(`${r.dir}|${r.key}`) || { right: 0, wrong: 0 };
+      if (r.ledger === p.ledger) s.right++; else s.wrong++;
+      score.set(`${r.dir}|${r.key}`, s);
+    }
+    rules = rules.filter(r => { const s = score.get(`${r.dir}|${r.key}`); return !!s && s.right >= MIN_USES && s.wrong / (s.right + s.wrong) <= 1 - MIN_SHARE; });
+  }
+  // Skip what the saved rules already do: every line it would fill is filled the same way by one of them.
+  return rules.filter(r => !usable.filter(p => p.dir === r.dir && ruleMatches(r.key, p.c))
+    .every(p => existing.some(e => (e.direction === p.dir || e.direction === 'any') && e.ledger === r.ledger && ruleMatches(e.match_text, p.c))));
+}
+
+export async function learnFromTally(entityId: string) {
+  const since = ago(LOOKBACK_DAYS);
+  const txns = (await allRows<Txn>(() => db().from('acc_bank_txns').select('id,txn_date,description,deposit,withdrawal,exported_at')
+    .eq('entity_id', entityId).gte('txn_date', since).order('txn_date').order('id'), 'bank lines'))
+    .map(t => ({ ...t, deposit: Number(t.deposit), withdrawal: Number(t.withdrawal) }));
+  const entries = await allRows<Entry>(() => db().from('acc_tally_bank_entries').select('guid,vdate,vtype,amount_in,amount_out,ledgers,cancelled')
+    .eq('entity_id', entityId).gte('vdate', ago(LOOKBACK_DAYS + MATCH_DAYS)).order('vdate').order('guid'), 'Tally bank entries');
+  if (!txns.length || !entries.length) return { matched: 0, marked: 0, added: 0, updated: 0 };
+
+  const pairs: Pair[] = matchLines(txns, entries).map(({ t, e }) => ({
+    t, e, dir: t.deposit > 0 ? 'in' : 'out', c: compact(t.description),
+    ledger: e.ledgers.length === 1 ? e.ledgers[0].ledger : null, vtype: e.vtype,
+  }));
+
+  // 1. Lines already in Tally (entered there directly) stop waiting.
+  const at = new Date().toISOString(), byLedger = new Map<string, string[]>();
+  for (const p of pairs) if (!p.t.exported_at) {
+    const led = p.e.ledgers.map(l => l.ledger).join(' + ') || '(Tally)';
+    byLedger.set(led, [...(byLedger.get(led) || []), p.t.id]);
+  }
+  let marked = 0;
+  for (const [ledger, ids] of byLedger) {
+    for (let i = 0; i < ids.length; i += 200) {
+      must(await db().from('acc_bank_txns').update({ exported_at: at, exported_by: 'already in Tally', export_batch: `tally-match ${at.slice(0, 10)}`, exported_ledger: ledger })
+        .in('id', ids.slice(i, i + 200)).is('exported_at', null), 'mark in Tally');
+    }
+    marked += ids.length;
+  }
+
+  // 2 + 3. Rules from recent history; hand-made rules stay as they are.
+  const existing = must(await db().from('acc_ledger_rules').select('id,match_text,direction,ledger,voucher_type,created_by').eq('entity_id', entityId), 'rules') as
+    { id: string; match_text: string; direction: string; ledger: string; voucher_type: string | null; created_by: string | null }[];
+  const recent = pairs.filter(p => p.t.txn_date >= ago(RECENT_DAYS));
+  const learned = learnRules(recent, existing);
+  const have = new Map(existing.map(r => [`${r.direction}|${compact(r.match_text.replace(/ \+ /g, '+'))}`, r]));
+  let added = 0, updated = 0; const changes: string[] = [];
+  for (const r of learned) {
+    const old = have.get(`${r.dir}|${compact(r.key.replace(/ \+ /g, '+'))}`);
+    if (old && !isLearned(old.created_by)) continue;                         // someone set this one by hand
+    if (old && old.ledger === r.ledger && (old.voucher_type || null) === r.vtype) continue;
+    if (old) {
+      must(await db().from('acc_ledger_rules').update({ ledger: r.ledger, voucher_type: r.vtype, created_by: LEARNED_BY }).eq('id', old.id), 'update rule');
+      updated++; changes.push(`${r.key}: ${old.ledger} → ${r.ledger}`);
+    } else {
+      must(await db().from('acc_ledger_rules').upsert({ entity_id: entityId, match_text: r.key, direction: r.dir, ledger: r.ledger, voucher_type: r.vtype, created_by: LEARNED_BY },
+        { onConflict: 'entity_id,match_text,direction', ignoreDuplicates: true }), 'add rule');
+      added++; changes.push(`${r.key} → ${r.ledger}`);
+    }
+  }
+  if (marked || added || updated) await audit('tally helper', 'rules.learn', 'entity', entityId, { matched: pairs.length, marked, added, updated, changes: changes.slice(0, 50) });
+  return { matched: pairs.length, marked, added, updated };
+}

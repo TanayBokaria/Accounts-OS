@@ -218,6 +218,11 @@ export async function setLedgerAction(id: string, ledger: string, remember: { te
   return wrap(async () => { const { setLedger } = await import('@/lib/bank'); await setLedger(id, ledger, u.email, remember, voucherType); return remember ? `Saved, and remembered for lines containing "${remember.text}"` : 'Saved'; });
 }
 
+export async function turnOffRuleAction(id: string): Promise<Result> {
+  const u = await requireUser(true);
+  return wrap(async () => { const { turnOffRule } = await import('@/lib/bank'); await turnOffRule(id, u.email); return 'Turned off'; });
+}
+
 /** Dinesh pastes the ledger names from Tally's List of Accounts (one per line, optionally "name<TAB>group"). */
 export async function importLedgersAction(text: string, replace: boolean, code = 'FTG'): Promise<Result> {
   const u = await requireUser(true);

@@ -59,7 +59,8 @@ export async function ingestStatement(fileName: string, text: string, actor = 'b
 }
 
 async function context(e: Ent) {
-  const rules = must(await db().from('acc_ledger_rules').select('id,match_text,direction,ledger,voucher_type').eq('entity_id', e.id), 'rules') as Rule[];
+  // A rule someone turned off keeps an empty ledger (so it isn't learned again) and is skipped here.
+  const rules = must(await db().from('acc_ledger_rules').select('id,match_text,direction,ledger,voucher_type').eq('entity_id', e.id).neq('ledger', ''), 'rules') as Rule[];
   const known = new Set((await allRows<{ name: string }>(() => db().from('acc_tally_ledgers').select('name').eq('entity_id', e.id).order('name'), 'ledgers')).map(l => l.name));
   const members = must(await db().from('acc_members').select('name,tally_ledger,bank_names').eq('entity_id', e.id).not('tally_ledger', 'is', null), 'members') as { name: string; tally_ledger: string; bank_names: string[] }[];
   const memberLedger = (name: string) => members.find(m => [m.name, ...m.bank_names].some(b => compact(b) === compact(name)))?.tally_ledger || null;
@@ -122,3 +123,18 @@ export async function setLedger(id: string, ledger: string | null, actor: string
 }
 
 export type { Resolved };
+
+export type RuleRow = { id: string; match_text: string; direction: string; ledger: string; voucher_type: string | null; created_by: string | null; created_at: string };
+export async function listRules(code: string) {
+  const e = await getEntity(code);
+  return (must(await db().from('acc_ledger_rules').select('id,match_text,direction,ledger,voucher_type,created_by,created_at').eq('entity_id', e.id).neq('ledger', '').order('ledger').order('match_text'), 'rules') as RuleRow[]);
+}
+
+/** Turn a rule off. It stays in the table with no ledger, so learning from Tally never brings it back;
+ *  ticking "remember" for the same words later turns it on again. */
+export async function turnOffRule(id: string, actor: string) {
+  const r = must(await db().from('acc_ledger_rules').select('match_text,ledger,created_by').eq('id', id).single(), 'rule') as { match_text: string; ledger: string; created_by: string | null };
+  must(await db().from('acc_ledger_rules').update({ ledger: '', voucher_type: null, created_by: `Turned off by ${actor}` }).eq('id', id), 'turn off rule');
+  await audit(actor, 'rules.off', 'rule', id, r);
+}
+

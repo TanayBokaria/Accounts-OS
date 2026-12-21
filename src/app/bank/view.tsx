@@ -1,10 +1,11 @@
 import { requireUser } from '@/lib/auth';
-import { continuity, loadLines } from '@/lib/bank';
+import { continuity, listRules, loadLines } from '@/lib/bank';
 import { db, must } from '@/lib/db';
 import { getEntity } from '@/lib/invoices';
 import { addDays, dmy, inr, todayIST } from '@/lib/money';
 import BankLines from './bank-lines';
 import Ledgers from './ledgers';
+import Rules from './rules';
 
 /** Bank → Tally for one business (FTG at /bank, TSB at /tsb/bank). Each business has its own lines, ledgers and rules. */
 export default async function BankView({ code, base, sp }: { code: string; base: string; sp: { from?: string; to?: string } }) {
@@ -15,7 +16,7 @@ export default async function BankView({ code, base, sp }: { code: string; base:
   const def = last[0]?.txn_date || addDays(todayIST(), -1);
   const from = /^\d{4}-\d{2}-\d{2}$/.test(sp.from || '') ? sp.from! : def;
   const to = /^\d{4}-\d{2}-\d{2}$/.test(sp.to || '') ? sp.to! : from;
-  const { lines, sheetError, statements, knownLedgers, ruleLedgers, bankLedger, entity } = await loadLines(code, from, to);
+  const [{ lines, sheetError, statements, knownLedgers, ruleLedgers, bankLedger, entity }, rules] = await Promise.all([loadLines(code, from, to), listRules(code)]);
   const breaks = continuity(statements.filter(s => s.period_to >= addDays(from, -1) && s.period_from <= to));
   const covered = statements.filter(s => s.period_from <= to && s.period_to >= from);
   const unexported = lines.filter(l => !l.exported_at);
@@ -49,6 +50,7 @@ export default async function BankView({ code, base, sp }: { code: string; base:
       {lines.some(l => l.exported_at) && unexported.length > 0 && <div className="note small">Some lines here were already exported; the download only includes the {unexported.length} that weren&apos;t.</div>}
       <BankLines lines={lines.map(l => ({ id: l.id, date: l.txn_date, description: l.description, utr: l.voucherNo, counterparty: l.counterparty, deposit: l.deposit, withdrawal: l.withdrawal, ledger: l.useLedger, source: l.source, why: l.why, vtype: l.vtype, warn: l.warn, manual: l.ledger, exportedAt: l.exported_at, exportedBy: l.exported_by }))}
         options={[...new Set([...knownLedgers, ...ruleLedgers])]} canWrite={u.role !== 'viewer'} types={{ in: entity.receipt, out: entity.payment }} />
+      <Rules rules={rules.map(r => ({ id: r.id, match_text: r.match_text, direction: r.direction, ledger: r.ledger, voucher_type: r.voucher_type, created_by: r.created_by }))} canWrite={u.role !== 'viewer'} />
       <Ledgers count={knownLedgers.length} canWrite={u.role !== 'viewer'} code={code} />
     </>
   );
