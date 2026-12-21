@@ -32,6 +32,7 @@ Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS.
 | n8n workflow `LjP2DsxkXJ5XJi5v` posts each real statement to `/api/bank/statement` (nodes "Real Statement?" → "Send to Accounts OS", errors don't stop the sheet path) | ✅ published 11 Dec |
 | Statements 30 Nov – 10 Dec backfilled into `acc_bank_txns`, all days add up | ✅ 11 Dec |
 | Works on phones and tablets (Menu button below 1100px, tables become cards on phones, fixed Approve/Send bar, home-screen icon) | ✅ 18 Dec |
+| **Tally helper, stage 1 (read only)**: PowerShell helper on Dinesh's PC polls `/api/tally/export?action=poll` and reads open companies plus ledgers and closing balances from TallyPrime (localhost:9000). Settings → Tally card; "Accounts OS against Tally" on Dues; Tally dot in the header. Migration 0008 applied. See `docs/tally-helper.md` | ✅ built 21 Dec; waiting for Raja to install it on Dinesh's PC (Tally Edit Log 7.0 Gold, data on server, port 9000 checked; PC on 10–6 Mon–Sat) |
 | **The Stubborn Baker (TSB)**: second business (migration 0006), own nav section, Bank → Tally at `/tsb/bank` | ✅ built 11 Dec; waiting for which inbox TSB's YES Bank statements reach, and TSB's Tally ledger list |
 
 ## Open questions
@@ -155,3 +156,27 @@ Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS.
   - **FTG/340 and FTG/342 are not in ftgaccounts@ sent mail.** Ask Dinesh what they were.
   - Copy lists now match what Dinesh sends: Veer (+Deepak, Kalpesh, Prashant Jerome; `accounts@veermaritime.com` kept on Tanay's instruction even though Dinesh left it out), Adonmo (+4), AE Talentbridge (+hr@), Zedcon (+abul.hassan@).
   - Next: a daily check of ftgaccounts@ sent mail for `FTG/nnn/26-27` attachments that aren't in the register; it should import them, move the counter, and warn before anyone approves.
+- **21 Dec 2026: Tally helper, stage 1 (read only).**
+  - **Dinesh's setup:** TallyPrime Edit Log 7.0, Gold. Both companies are open at once and the data is on the server, but Tally runs on Dinesh's PC. Raja confirmed port 9000. The PC is on 10–6, Mon–Sat. **Backups not confirmed yet; confirm before stage 2.**
+  - **Migration `0008_tally_helper.sql` (applied):**
+    - `acc_tally_agents`: one active key, sha256-hashed, shown once.
+    - `acc_tally_jobs`: queue. The check constraint allows **only Export requests**.
+    - `acc_entities.tally_company`; `acc_tally_ledgers.closing / synced_at / source`.
+  - **Code:**
+    - `src/lib/tallyxml.ts` (pure): requests, parsers, company matching.
+    - `src/lib/tallyagent.ts`: poll/result, scheduling (companies every 6 h, ledgers every 3 h), stale-job retry, shrink guard, status, `duesVsTally`.
+    - The helper's endpoints are a POST handler in the existing `src/app/api/tally/export/route.ts`. No new function. Middleware lets POST through; the key is checked in the route.
+    - Server actions `tallyKeyAction` (admin only), `tallyRevokeAction`, `tallyRefreshAction`, `tallyCompanyAction`.
+    - UI: `src/app/settings/tally.tsx`, `TallyCompare` in `dues/page.tsx`, header dot (`layout.tsx` → `nav.tsx`).
+  - **Helper:** `public/tally-helper/helper.ps1` + `install.ps1` (downloads sit behind sign-in).
+    - ASCII only, PowerShell 5.1 compatible, TLS 1.2, WebClient with UTF-8.
+    - Refuses non-Export requests; one copy only (mutex); log at `%LOCALAPPDATA%\AccountsOS\TallyHelper\helper.log`; `-Test` for a checked single pass.
+  - **Tests:**
+    - `scripts/test-tally.ts`.
+    - End to end with a fake Tally (`/home/claude/work/mock/tally.mjs`), a writable PostgREST mock (`server2.mjs`) and the real helper under pwsh 7: all paths pass.
+    - **Not yet run on Windows or against a real Tally.** If the first real read fails, check `acc_tally_jobs.result.sample`.
+  - **Next:**
+    - Raja installs it.
+    - Then link any members whose `tally_ledger` isn't set (shown under "Not compared" on Dues).
+    - Stage 2 is posting bank vouchers, after the backup check.
+

@@ -3,6 +3,24 @@ import { currentUser } from '@/lib/auth';
 import { exportTally } from '@/lib/bank';
 
 export const runtime = 'nodejs';
+export const maxDuration = 30;
+
+// The Tally helper on Dinesh's PC (public/tally-helper), behind its own key in x-agent-token.
+// Kept in this function rather than a new route file, to save Vercel build cost.
+//  POST ?action=poll    { version, host, tallyUp, tallyInfo }        → { jobs: [{ id, request }], next: seconds }
+//  POST ?action=result  { id, ok, response | error, ms }             → { ok }
+export async function POST(req: NextRequest) {
+  const { agentFor, poll, result } = await import('@/lib/tallyagent');
+  const agent = await agentFor(req.headers.get('x-agent-token'));
+  if (!agent) return NextResponse.json({ error: 'unauthorised' }, { status: 401 });
+  const body = await req.json().catch(() => null);
+  try {
+    const action = req.nextUrl.searchParams.get('action');
+    if (action === 'poll') return NextResponse.json(await poll(agent, body || {}));
+    if (action === 'result') return NextResponse.json(await result(agent, body || {}));
+    return NextResponse.json({ error: 'unknown action' }, { status: 400 });
+  } catch (e) { return NextResponse.json({ error: (e as Error).message }, { status: 500 }); }
+}
 
 // GET /api/tally/export?e=TSB&from=2026-12-10&to=2026-12-10[&again=1] (e defaults to FTG) → TallyPrime voucher import file
 export async function GET(req: NextRequest) {

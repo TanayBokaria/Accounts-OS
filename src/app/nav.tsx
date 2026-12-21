@@ -9,7 +9,7 @@ const SECTIONS: { label: string; links: [string, string][] }[] = [
 ];
 
 /** Desktop: one row of links. Phones: a Menu button that opens a full-screen list. */
-export default function Nav({ user }: { user: { name: string; role: string } }) {
+export default function Nav({ user, tally }: { user: { name: string; role: string }; tally: { online: boolean; seen: string | null } | null }) {
   const p = usePathname();
   const [open, setOpen] = useState(false);
   const on = (href: string) => (href === '/' ? p === '/' || p.startsWith('/runs') : p.startsWith(href));
@@ -27,7 +27,7 @@ export default function Nav({ user }: { user: { name: string; role: string } }) 
         ))}
         <a href="/settings" className={on('/settings') ? 'on' : ''} style={{ marginLeft: 'auto' }}>Settings</a>
       </nav>
-      <div className="who">{user.name} · {user.role}{signOut}</div>
+      <div className="who">{tally && <a href="/settings#tally" className="tallyst" title={tally.seen ? `Tally helper last seen ${new Date(tally.seen).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' })}` : 'Tally helper has not checked in yet'}><span className={`dot ${tally.online ? 'on' : 'off'}`} aria-hidden />Tally</a>}{user.name} · {user.role}{signOut}</div>
 
       <button className="menu-btn" aria-expanded={open} aria-controls="menu" onClick={() => setOpen(!open)}>
         {open ? 'Close' : <><span className="bars" aria-hidden />Menu</>}

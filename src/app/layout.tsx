@@ -3,6 +3,7 @@ import './globals.css';
 import { currentUser } from '@/lib/auth';
 import Nav from './nav';
 import LiveUpdate from './live-update';
+import { activeAgent, isOnline } from '@/lib/tallyagent';
 
 export const metadata: Metadata = {
   title: 'Accounts OS', description: 'Bokaria Group accounts — billing, receipts and dues',
@@ -13,13 +14,15 @@ export const viewport: Viewport = { width: 'device-width', initialScale: 1, view
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const u = await currentUser();
+  const agent = u ? await activeAgent().catch(() => null) : null;
+  const tally = agent ? { online: isOnline(agent) && agent.tally_up === true, seen: agent.last_seen } : null;
   return (
     <html lang="en">
       <body>
         {u && (
           <header className="top">
             <a className="brand" href="/">Accounts <span>OS</span></a>
-            <Nav user={{ name: u.name, role: u.role }} />
+            <Nav user={{ name: u.name, role: u.role }} tally={tally} />
           </header>
         )}
         <main>{children}</main>

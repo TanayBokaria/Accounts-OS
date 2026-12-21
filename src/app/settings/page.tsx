@@ -2,6 +2,8 @@ import { requireUser } from '@/lib/auth';
 import { db, must } from '@/lib/db';
 import { getEntity } from '@/lib/invoices';
 import Users from './users';
+import TallyCard from './tally';
+import { tallyStatus } from '@/lib/tallyagent';
 
 export const dynamic = 'force-dynamic';
 
@@ -28,6 +30,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
         <div className="small">{entity.name} · {entity.address}<br />GSTIN {entity.gstin} · FSSAI {entity.fssai} · {entity.phone}<br />{entity.bank_name} {entity.bank_account} · IFSC {entity.bank_ifsc} · GPay {entity.gpay}<br />Signed for by {entity.signatory} · SAC {entity.sac} · title &quot;{entity.invoice_title}&quot; · place of supply {entity.show_place_of_supply ? 'shown' : 'hidden'}</div>
         <p className="small muted">To change these, ask Tanay (they are on every invoice).</p>
       </div>
+      <TallyCard s={await tallyStatus()} isAdmin={u.role === 'admin'} canWrite={u.role !== 'viewer'} />
       <Users users={users} isAdmin={u.role === 'admin'} />
     </>
   );

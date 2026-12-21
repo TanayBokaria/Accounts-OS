@@ -7,6 +7,7 @@ import SyncStatus from '../sync-status';
 import Unmatched from './unmatched';
 import PayerNames from './payer-names';
 import { listPayerNames } from '@/lib/learn';
+import { duesVsTally } from '@/lib/tallyagent';
 
 export const dynamic = 'force-dynamic';
 
@@ -53,7 +54,35 @@ export default async function Dues() {
             invoices={due.map(d => ({ id: d.id, label: `${d.number} · ${d.acc_members?.short_name || d.bill_to.name} · ₹${inr(d.balance)}`, taxable: d.taxable }))} canWrite={u.role !== 'viewer'} />
         </>
       )}
+      <TallyCompare data={await duesVsTally('FTG')} />
       <div style={{ marginTop: 24 }}><PayerNames rows={await listPayerNames()} canWrite={u.role !== 'viewer'} /></div>
+    </>
+  );
+}
+
+const when = (iso: string) => new Date(iso).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' });
+
+/** What each member owes by Accounts OS against their party ledger balance in Tally (read by the helper on Dinesh's PC). */
+function TallyCompare({ data }: { data: Awaited<ReturnType<typeof duesVsTally>> }) {
+  if (!data) return null;
+  const off = data.rows.filter(r => r.diff !== null && Math.abs(r.diff) >= 1);
+  const same = data.rows.filter(r => r.diff !== null && Math.abs(r.diff) < 1 && r.aos > 0);
+  const missing = data.rows.filter(r => r.diff === null && (r.aos > 0 || r.ledger));
+  return (
+    <>
+      <h2 id="tally">Accounts OS against Tally</h2>
+      <p className="small muted">Each member&apos;s dues here against their ledger balance in Tally, as of {when(data.syncedAt)}. A difference usually means a receipt, TDS or an invoice entered on one side only.</p>
+      {off.length === 0 ? <p className="small" style={{ color: 'var(--ok)' }}>Every linked member agrees with Tally{same.length ? ` (${same.length} with dues)` : ''}.</p> : (
+        <table className="t cards tvd" style={{ maxWidth: 820 }}>
+          <thead><tr><th>Member</th><th>Tally ledger</th><th className="n">Accounts OS</th><th className="n">Tally</th><th className="n">Difference</th></tr></thead>
+          <tbody>{off.map(r => (
+            <tr key={r.id}><td className="cli"><a href={`/members/${r.id}`}>{r.name}</a></td><td className="led small">{r.ledger}</td>
+              <td className="n aos">{inr(r.aos)}</td><td className="n tal">{inr(r.tally!)}</td>
+              <td className="n dif" style={{ color: 'var(--bad)' }}>{r.diff! > 0 ? '+' : '−'}{inr(Math.abs(r.diff!))}<div className="small muted">{r.diff! > 0 ? 'more in Tally' : 'more here'}</div></td></tr>))}
+          </tbody>
+        </table>)}
+      {off.length > 0 && same.length > 0 && <p className="small muted">{same.length} more members with dues agree with Tally.</p>}
+      {missing.length > 0 && <p className="small muted">Not compared ({missing.length}): {missing.map(r => `${r.name}${r.ledger ? ` (no ledger "${r.ledger}" in Tally)` : ' (no Tally ledger set)'}`).join(' · ')}</p>}
     </>
   );
 }

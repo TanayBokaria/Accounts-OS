@@ -232,3 +232,28 @@ export async function importLedgersAction(text: string, replace: boolean, code =
     return `${uniq.length} ledgers saved`;
   });
 }
+
+// ---------- Tally helper on Dinesh's PC ----------
+/** Admins only: a new key for the helper (shown once). Any older key stops working. */
+export async function tallyKeyAction(): Promise<Result & { key?: string }> {
+  const u = await requireUser(true);
+  if (u.role !== 'admin') return { ok: false, error: 'Only an admin can create the helper key' };
+  try { const { createAgentKey } = await import('@/lib/tallyagent'); const key = await createAgentKey(u.email); revalidatePath('/settings'); return { ok: true, key }; }
+  catch (e) { return { ok: false, error: (e as Error).message }; }
+}
+
+export async function tallyRevokeAction(): Promise<Result> {
+  const u = await requireUser(true);
+  if (u.role !== 'admin') return { ok: false, error: 'Only an admin can turn the helper off' };
+  return wrap(async () => { const { revokeAgent } = await import('@/lib/tallyagent'); await revokeAgent(u.email); return 'Helper key turned off'; });
+}
+
+export async function tallyRefreshAction(): Promise<Result> {
+  const u = await requireUser(true);
+  return wrap(async () => { const { refreshNow } = await import('@/lib/tallyagent'); const n = await refreshNow(u.email); return n ? 'Asked Tally for fresh figures; they arrive within a minute while Dinesh\u2019s PC is on' : 'Already waiting for Tally'; });
+}
+
+export async function tallyCompanyAction(code: string, company: string): Promise<Result> {
+  const u = await requireUser(true);
+  return wrap(async () => { const { setTallyCompany } = await import('@/lib/tallyagent'); await setTallyCompany(code, company, u.email); return company ? `${code} linked to "${company}" in Tally` : `${code} unlinked`; });
+}

@@ -6,6 +6,8 @@ const OPEN = ['/login', '/api/auth/', '/api/cron/', '/api/bank/statement', '/_ne
 export async function middleware(req: NextRequest) {
   const p = req.nextUrl.pathname;
   if (OPEN.some(o => p.startsWith(o))) return NextResponse.next();
+  // The Tally helper posts here with its own key (checked in the route); downloads of the file stay behind sign-in.
+  if (p === '/api/tally/export' && req.method === 'POST') return NextResponse.next();
   const s = await verify(req.cookies.get(COOKIE)?.value);
   if (s) return NextResponse.next();
   if (p.startsWith('/api/')) return NextResponse.json({ error: 'Sign in first' }, { status: 401 });

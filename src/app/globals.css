@@ -58,6 +58,15 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--gold-soft);
 .two.even { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 iframe.pdf { width: 100%; height: 700px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
 .login { max-width: 380px; margin: 12vh auto; text-align: center; }
+
+/* Tally helper status */
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: middle; background: #98a2b3; }
+.dot.on { background: #12b76a; } .dot.warn { background: #f79009; } .dot.off { background: #98a2b3; }
+header.top .who a.tallyst { color: #cfd6e4; text-decoration: none; border: 1px solid #3a4a6b; border-radius: 6px; padding: 2px 8px; }
+.tally-stat { display: grid; gap: 4px; }
+.keybox code.key { background: #f4f6fa; border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; font-size: 13px; word-break: break-all; }
+.keybox ol.steps { padding-left: 18px; line-height: 1.6; } .keybox ol.steps code { background: #f4f6fa; padding: 1px 4px; border-radius: 4px; }
+
 @media (max-width: 900px) { .two, .two.even { grid-template-columns: 1fr; } main { padding: 16px; } header.top { padding: 0 12px; gap: 12px; } }
 
 /* ---------- Header: desktop nav vs phone menu ---------- */
@@ -203,4 +212,16 @@ iframe.pdf { width: 100%; height: 700px; border: 1px solid var(--line); border-r
   table.t.minv tr { grid-template-areas: "num tot" "per st"; }
   table.t.minv td.num { grid-area: num; } table.t.minv td.tot { grid-area: tot; font-weight: 700; } table.t.minv td.per { grid-area: per; color: var(--muted); } table.t.minv td.st { grid-area: st; text-align: right; } table.t.minv td.date { display: none; }
   table.t.users td { word-break: break-word; }
+  /* Tally: settings tables and the Dues comparison */
+  table.t.jobs td { word-break: break-word; }
+  table.t.tally tr { grid-template-areas: "biz cnt" "co co" "at at"; }
+  table.t.tally td.biz { grid-area: biz; font-weight: 600; } table.t.tally td.cnt { grid-area: cnt; } table.t.tally td.cnt::after { content: ' ledgers'; color: var(--muted); font-size: 12px; font-weight: 400; }
+  table.t.tally td.co { grid-area: co; } table.t.tally td.at { grid-area: at; color: var(--muted); } table.t.tally td.at::before { content: 'From Tally: '; }
+  table.t.tally select { width: 100%; }
+  table.t.tvd { max-width: none !important; }
+  table.t.tvd tr { grid-template-areas: "cli dif" "led led" "aos tal"; }
+  table.t.tvd td.cli { grid-area: cli; font-weight: 600; } table.t.tvd td.dif { grid-area: dif; font-weight: 700; }
+  table.t.tvd td.led { grid-area: led; color: var(--muted); }
+  table.t.tvd td.aos { grid-area: aos; text-align: left; } table.t.tvd td.aos::before { content: 'Here '; color: var(--muted); font-size: 12px; }
+  table.t.tvd td.tal { grid-area: tal; } table.t.tvd td.tal::before { content: 'Tally '; color: var(--muted); font-size: 12px; }
 }
