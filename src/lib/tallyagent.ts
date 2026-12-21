@@ -152,7 +152,8 @@ export async function poll(agent: Agent, info: { version?: string; host?: string
     const got = must(await db().from('acc_tally_jobs').update({ status: 'running', picked_at: now, agent_id: agent.id, attempts: j.attempts + 1 }).eq('id', j.id).eq('status', 'queued').select('id'), 'pick') as { id: string }[];
     if (got.length) jobs.push({ id: j.id, request: j.request });
   }
-  return { jobs, next: jobs.length ? 5 : 60, ...(newer(HELPER_VERSION, info.version) ? { update: { version: HELPER_VERSION } } : {}) };
+  // Nothing to do: check back in 3 minutes (fewer Vercel calls; a Refresh waits at most that long).
+  return { jobs, next: jobs.length ? 5 : 180, ...(newer(HELPER_VERSION, info.version) ? { update: { version: HELPER_VERSION } } : {}) };
 }
 
 const newer = (a: string, b?: string) => {
@@ -302,7 +303,7 @@ export type TallyStatus = {
   jobs: { id: string; kind: string; status: string; entity: string | null; created_at: string; finished_at: string | null; ms: number | null; error: string | null; result: Record<string, unknown> | null; requested_by: string }[];
 };
 
-export const isOnline = (a: Pick<Agent, 'last_seen'> | null) => !!a?.last_seen && Date.now() - new Date(a.last_seen).getTime() < 3 * 60e3;
+export const isOnline = (a: Pick<Agent, 'last_seen'> | null) => !!a?.last_seen && Date.now() - new Date(a.last_seen).getTime() < 7 * 60e3;   // helper checks in every 3 min when idle
 
 export async function tallyStatus(): Promise<TallyStatus> {
   const agent = await activeAgent();

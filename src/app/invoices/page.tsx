@@ -79,7 +79,7 @@ function TallyCheck({ t }: { t: NonNullable<Awaited<ReturnType<typeof salesVsReg
         <p className="small muted">Sent from here; Dinesh still has to enter them in Tally.</p>
         <ul className="small cols">{t.notInTally.map(i => <li key={i.id}><a className="mono" href={`/invoices/${i.id}`}>{i.number}</a> · {i.member} · ₹{inr(i.total)}</li>)}</ul>
       </>}
-      {t.unnumbered > 0 && <p className="small muted">{t.unnumbered} sales vouchers in Tally don&apos;t carry an FTG/…/26-27 number (e.g. {t.unnumberedSample.join(', ')}), so they can&apos;t be matched by number.</p>}
+      {t.unnumbered > 0 && <p className="small muted">{t.unnumbered} other sales in Tally have their own numbering (e.g. {t.unnumberedSample.join(', ')}); they aren&apos;t part of this comparison or of the FTG/… numbers.</p>}
       {problems === 0 && t.notInTally.length === 0 && <p className="small" style={{ color: 'var(--ok)' }}>Every invoice here is in Tally, with the same amount and party.</p>}
     </details>
   );

@@ -215,4 +215,10 @@ Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS.
     - Ledgers link automatically when the name matches exactly (spacing aside) after each balance read.
     - "no Tally ledger" pill on the Members page.
   - **Fix: CMPINFO.** `<CMPINFO><COMPANY>0` appears in *every* Tally answer, not just "company not open". Removed that check (server and helper 1.2.1).
+  - **First real sales read:** 459 vouchers in 0.4 s.
+    - FTG coworking invoices are entered in Tally up to FTG/305 (21 Nov), so December's aren't in Tally yet.
+    - FTG/305 (Dot 6, ₹3,540) is in Tally but not in the register.
+    - Gaps: 340 and 342.
+    - A second sales series numbered 1–149 (café/PFC clients) is correctly left out of the comparison and the numbering.
+  - The idle helper now checks in every 180 s (was 60), about two-thirds fewer Vercel calls; "online" means seen in the last 7 min.
 
