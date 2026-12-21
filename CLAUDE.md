@@ -17,6 +17,7 @@ Bokaria Group accounts portal. First module: **Find The Gap (Antispot coworking)
 - Part months are prorated by days and flagged (matches Dinesh's Outsource Pro 22–31 Dec seat: ₹2,258).
 - A sent invoice can be **revised under the same number** only until the 11th of the next month (before GSTR-1) and is re-sent as a reply in the same Gmail thread; after that, credit note.
 - Amount in words must match Dinesh's style ("Rupees thirty three thousand and forty only").
+- Supabase returns at most 1,000 rows per request: any list that can grow past that (ledgers, vouchers, invoices, payments, bank lines) must be read with `allRows()` from `src/lib/db.ts`.
 - Every change goes through `src/lib/invoices.ts` or `src/app/actions.ts` and writes `acc_audit_log`.
 
 Start every session by reading `HANDOFF.md`, and update its Status and Log before you finish.

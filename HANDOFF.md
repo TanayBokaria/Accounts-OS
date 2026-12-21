@@ -222,4 +222,9 @@ Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS.
     - Gaps: 340 and 342.
     - A second sales series numbered 1–149 (café/PFC clients) is correctly left out of the comparison and the numbering.
   - The idle helper now checks in every 180 s (was 60), about two-thirds fewer Vercel calls; "online" means seen in the last 7 min.
+- **21 Dec 2026: 1,000-row limit fix.** Supabase returns at most 1,000 rows per request, so the Bank → Tally ledger picker showed only 1,000 of FTG's 1,984 Tally ledgers (Dinesh noticed some missing, e.g. "Pramod - Salary Advance").
+  - New `allRows()` in `src/lib/db.ts` pages through 1,000 rows at a time, with a stable order.
+  - Used now for: the ledger list (Bank → Tally and the member pages), debtor balances, Tally sales vouchers, the invoice register (Tally comparison, Dues, CSV export), bank-sheet payments and open invoices in the sync, and bank credits in payer learning.
+  - Tested with 1,506 ledgers in the mock (which now caps at 1,000 like Supabase): all 1,506 reach the picker.
+  - Any new query that can pass 1,000 rows must use `allRows`.
 

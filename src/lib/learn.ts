@@ -1,5 +1,5 @@
 import 'server-only';
-import { audit, db, must } from './db';
+import { allRows, audit, db, must } from './db';
 import { getEntity } from './invoices';
 import { parseSheet, readBankSheetRows } from './banksync';
 import { learnable } from './payers';
@@ -15,7 +15,7 @@ type Learned = { match_key: string; name: string; kind: string; prev_name: strin
 export async function learnPayers(code = 'FTG', actor = 'bank automation') {
   const e = (await getEntity(code)) as Awaited<ReturnType<typeof getEntity>> & { bank_sheet_id: string | null };
   const sheet = parseSheet(await readBankSheetRows(e), true);
-  const credits = must(await db().from('acc_bank_txns').select('txn_date,deposit,description').eq('entity_id', e.id).gt('deposit', 0), 'credits') as { txn_date: string; deposit: number; description: string }[];
+  const credits = (await allRows(() => db().from('acc_bank_txns').select('txn_date,deposit,description').eq('entity_id', e.id).gt('deposit', 0).order('id'), 'credits')) as unknown as { txn_date: string; deposit: number; description: string }[];
   const existing = must(await db().from('acc_payer_names').select('*').eq('entity_id', e.id), 'payer names') as (Learned & { id: string })[];
   const byKey = new Map(existing.map(x => [x.match_key, x]));
   const changes: { key: string; name: string; prev: string | null }[] = [];

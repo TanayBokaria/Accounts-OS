@@ -1,6 +1,6 @@
 import 'server-only';
 import { createHash, randomBytes } from 'crypto';
-import { audit, db, must } from './db';
+import { allRows, audit, db, must } from './db';
 import { balancesRequest, companiesRequest, fyStart, invoiceNo, ledgersRequest, matchCompany, parseCompanies, parseLedgers, parseVouchers, requestRange, salesRequest } from './tallyxml';
 import { suggestLedger } from './ledgermatch';
 
@@ -255,11 +255,11 @@ async function linkMemberLedgers(entityId: string, ledgers: string[]) {
 /** Invoices page: the Accounts OS register against the sales vouchers in Tally. */
 export async function salesVsRegister(entityCode = 'FTG') {
   const e = (await entities()).find(x => x.code === entityCode)!;
-  const vouchers = must(await db().from('acc_tally_vouchers').select('guid,number,vdate,party,total,cancelled,synced_at').eq('entity_id', e.id), 'vouchers') as { guid: string; number: string | null; vdate: string; party: string | null; total: number | null; cancelled: boolean; synced_at: string }[];
+  const vouchers = await allRows<{ guid: string; number: string | null; vdate: string; party: string | null; total: number | null; cancelled: boolean; synced_at: string }>(() => db().from('acc_tally_vouchers').select('guid,number,vdate,party,total,cancelled,synced_at').eq('entity_id', e.id).order('guid'), 'vouchers');
   if (!vouchers.length) return null;
   const prefix = e.invoice_prefix || e.code;
   const syncedAt = vouchers.reduce((m, v) => (v.synced_at > m ? v.synced_at : m), '');
-  let inv = must(await db().from('acc_invoices').select('id,number,seq,fy,invoice_date,total,status,member_id, acc_members(name,short_name,tally_ledger)').eq('entity_id', e.id).in('status', ['approved', 'sent', 'cancelled']).not('number', 'is', null), 'register') as unknown as
+  let inv = (await allRows(() => db().from('acc_invoices').select('id,number,seq,fy,invoice_date,total,status,member_id, acc_members(name,short_name,tally_ledger)').eq('entity_id', e.id).in('status', ['approved', 'sent', 'cancelled']).not('number', 'is', null).order('id'), 'register')) as unknown as
     { id: string; number: string; seq: number; fy: string; invoice_date: string; total: number; status: string; acc_members: { name: string; short_name: string | null; tally_ledger: string | null } | null }[];
   const all = inv;   // cancelled numbers still count as used
   inv = inv.filter(i => i.status !== 'cancelled');
@@ -323,12 +323,12 @@ export async function tallyStatus(): Promise<TallyStatus> {
 /** Dues page: what each member owes by Accounts OS against their ledger balance in Tally. */
 export async function duesVsTally(entityCode = 'FTG') {
   const e = (await entities()).find(x => x.code === entityCode)!;
-  const ledgers = must(await db().from('acc_tally_ledgers').select('name,closing,closing_at').eq('entity_id', e.id).not('closing_at', 'is', null), 'balances') as { name: string; closing: number | null; closing_at: string }[];
+  const ledgers = await allRows<{ name: string; closing: number | null; closing_at: string }>(() => db().from('acc_tally_ledgers').select('name,closing,closing_at').eq('entity_id', e.id).not('closing_at', 'is', null).order('name'), 'balances');
   if (!ledgers.length) return null;
   const syncedAt = ledgers.reduce((m, l) => (l.closing_at > m ? l.closing_at : m), '');
   const byName = new Map(ledgers.map(l => [l.name, l.closing === null ? null : Number(l.closing)]));
   const members = must(await db().from('acc_members').select('id,name,short_name,tally_ledger,status').eq('entity_id', e.id), 'members') as { id: string; name: string; short_name: string | null; tally_ledger: string | null; status: string }[];
-  const inv = must(await db().from('acc_invoices').select('member_id,total,paid_amount').eq('entity_id', e.id).eq('status', 'sent'), 'invoices') as { member_id: string; total: number; paid_amount: number }[];
+  const inv = (await allRows(() => db().from('acc_invoices').select('member_id,total,paid_amount').eq('entity_id', e.id).eq('status', 'sent').order('id'), 'invoices')) as unknown as { member_id: string; total: number; paid_amount: number }[];
   const due = new Map<string, number>();
   for (const i of inv) { const b = Number(i.total) - Number(i.paid_amount); if (b > 0.5) due.set(i.member_id, (due.get(i.member_id) || 0) + b); }
   const rows = members.filter(m => m.status !== 'left' || due.has(m.id)).map(m => {

@@ -1,6 +1,6 @@
 import { notFound } from 'next/navigation';
 import { requireUser } from '@/lib/auth';
-import { db, must } from '@/lib/db';
+import { allRows, db, must } from '@/lib/db';
 import { dmy, inr, todayIST } from '@/lib/money';
 import type { BillingItem, Member } from '@/lib/billing';
 import MemberForm from '../member-form';
@@ -14,7 +14,7 @@ export default async function MemberPage({ params, searchParams }: { params: Pro
   if (!/^[0-9a-f-]{36}$/.test(id)) notFound();
   const m = must(await db().from('acc_members').select('*').eq('id', id).maybeSingle(), 'member') as Member | null;
   if (!m) notFound();
-  const ledgers = (must(await db().from('acc_tally_ledgers').select('name').eq('entity_id', m.entity_id).not('closing_at', 'is', null).order('name'), 'debtor ledgers') as { name: string }[]).map(l => l.name);
+  const ledgers = (await allRows<{ name: string }>(() => db().from('acc_tally_ledgers').select('name').eq('entity_id', m.entity_id).not('closing_at', 'is', null).order('name'), 'debtor ledgers')).map(l => l.name);
   const root = (must(await db().from('acc_entities').select('docs_root_url').eq('id', m.entity_id).single(), 'entity') as { docs_root_url: string | null }).docs_root_url;
   const items = (must(await db().from('acc_billing_items').select('*').eq('member_id', id).order('effective_from', { ascending: false }).order('sort'), 'items') as BillingItem[]).map(i => ({ ...i, rate: Number(i.rate), qty: Number(i.qty) }));
   const invoices = must(await db().from('acc_invoices').select('id,number,invoice_date,period_label,total,status,paid_amount').eq('member_id', id).order('invoice_date', { ascending: false }).limit(24), 'invoices') as { id: string; number: string | null; invoice_date: string; period_label: string; total: number; status: string; paid_amount: number }[];

@@ -3,7 +3,7 @@ import 'server-only';
 // The sheet stays the source of truth: the bank-statement automation fills it each morning and
 // Dinesh corrects it (cash and Google Pay payers, etc.). The app reads it with the accounts mailbox's
 // Google access (read-only) and records every co-working receipt, matched to the member's open invoice.
-import { audit, db, must } from './db';
+import { allRows, audit, db, must } from './db';
 import { accessTokenFor } from './google';
 import { Entity } from './billing';
 import { fyOf, todayIST } from './money';
@@ -99,9 +99,9 @@ export async function syncBankSheet(entity: Entity & { bank_sheet_id: string | n
   const inScope = receipts.filter(x => x.date >= from);
 
   const members = must(await db().from('acc_members').select('id,name,short_name,bank_names,deducts_tds').eq('entity_id', entity.id), 'members') as Member[];
-  const existing = must(await db().from('acc_payments').select('id,bank_ref,invoice_id,matched_by,amount,paid_on').eq('entity_id', entity.id).eq('source', 'bank_sheet'), 'payments') as { id: string; bank_ref: string; invoice_id: string | null; matched_by: string | null; amount: number; paid_on: string }[];
+  const existing = (await allRows(() => db().from('acc_payments').select('id,bank_ref,invoice_id,matched_by,amount,paid_on').eq('entity_id', entity.id).eq('source', 'bank_sheet').order('id'), 'payments')) as unknown as { id: string; bank_ref: string; invoice_id: string | null; matched_by: string | null; amount: number; paid_on: string }[];
   const byKey = new Map(existing.map(e => [e.bank_ref, e]));
-  const open = (must(await db().from('acc_invoices').select('id,member_id,invoice_date,taxable,total,paid_amount').eq('entity_id', entity.id).eq('status', 'sent').order('invoice_date'), 'open') as OpenInv[])
+  const open = ((await allRows(() => db().from('acc_invoices').select('id,member_id,invoice_date,taxable,total,paid_amount').eq('entity_id', entity.id).eq('status', 'sent').order('invoice_date').order('id'), 'open')) as unknown as OpenInv[])
     .map(i => ({ ...i, taxable: Number(i.taxable), total: Number(i.total), paid_amount: Number(i.paid_amount) }));
 
   // Safety: a sheet that suddenly reads empty must not wipe recorded payments.

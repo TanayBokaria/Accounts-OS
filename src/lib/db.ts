@@ -22,3 +22,14 @@ export function must<T>(r: { data: T | null; error: { message: string } | null }
 export async function audit(actor: string, action: string, objectType: string | null, objectId: string | null, detail: unknown = null) {
   await db().from('acc_audit_log').insert({ actor, action, object_type: objectType, object_id: objectId, detail });
 }
+
+/** Every row of a query, fetched 1,000 at a time: Supabase returns at most 1,000 rows per request.
+ *  Pass a function that builds the query (with a stable `.order`) — it is called once per page. */
+export async function allRows<T>(build: () => { range: (from: number, to: number) => PromiseLike<{ data: unknown; error: { message: string } | null }> }, what: string): Promise<T[]> {
+  const out: T[] = [];
+  for (let from = 0; ; from += 1000) {
+    const page = must(await build().range(from, from + 999), what) as T[];
+    out.push(...page);
+    if (page.length < 1000) return out;
+  }
+}

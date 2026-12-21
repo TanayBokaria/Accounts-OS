@@ -1,5 +1,5 @@
 import { requireUser } from '@/lib/auth';
-import { db, must } from '@/lib/db';
+import { allRows, db, must } from '@/lib/db';
 import { getEntity, Invoice, paymentState } from '@/lib/invoices';
 import { syncIfStale } from '@/lib/banksync';
 import { dmy, inr } from '@/lib/money';
@@ -16,8 +16,8 @@ export default async function Dues() {
   const u = await requireUser();
   const sync = await syncIfStale();
   const entity = await getEntity();
-  const rows = must(await db().from('acc_invoices').select('id,number,seq,invoice_date,bill_to,taxable,total,paid_amount,status,member_id, acc_members(short_name,deducts_tds)')
-    .eq('entity_id', entity.id).eq('status', 'sent').order('seq'), 'dues') as unknown as (Invoice & { acc_members: { short_name: string | null; deducts_tds: boolean } | null })[];
+  const rows = (await allRows(() => db().from('acc_invoices').select('id,number,seq,invoice_date,bill_to,taxable,total,paid_amount,status,member_id, acc_members(short_name,deducts_tds)')
+    .eq('entity_id', entity.id).eq('status', 'sent').order('seq').order('id'), 'dues')) as unknown as (Invoice & { acc_members: { short_name: string | null; deducts_tds: boolean } | null })[];
   const due = rows.map(r => ({ ...r, total: Number(r.total), taxable: Number(r.taxable), paid_amount: Number(r.paid_amount) }))
     .filter(r => paymentState(r) !== 'paid')
     .map(r => {
