@@ -197,4 +197,11 @@ Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS.
     - Reads now take: companies 0.01 s, FTG names (1,984) 0.08 s, FTG debtor balances (778 ledgers under Sundry Debtors, members in "Coworkers-Debtors") 2.1 s. The earlier freeze came from the all-ledger balance read.
     - **TSB not visible.** Tally's company list shows only FIND THE GAP, so TSB is probably open in a second Tally window. Only one window can answer on port 9000. Ask Dinesh to open TSB in the same window (Alt+F3, Select Company).
     - **Dues vs Tally.** Most FTG members show Tally in *credit*: Dinesh books receipts daily but December sales invoices later. The comparison now labels this ("paid; invoice not yet in Tally") and shows Cr amounts. Stage 3 (posting sales invoices from Accounts OS) removes the gap.
+  - **Helper 1.2.0 (21 Dec): one window or two.**
+    - The helper checks ports 9000 and 9001 (config `tallyPorts`) every 10 min and routes each read by `SVCURRENTCOMPANY` to the window that has that company open.
+    - It looks again and retries once when a window closes or a company has moved (connection refused / "Could not find Company" / CMPINFO COMPANY 0).
+    - It answers the AOSCompanies job itself from all windows. It reports `instances` on poll, so the server stops queueing companies jobs and links businesses from the report.
+    - Between checks it doesn't touch Tally unless there's a job (it used to ping every minute).
+    - Tested: 1.1.0 updated itself to 1.2.0; one window, two windows, switching both ways, and a company open nowhere.
+    - Second window = second TallyPrime copy on port 9001 (Raja, once).
 

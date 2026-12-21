@@ -24,7 +24,7 @@ Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $
 New-Item -ItemType Directory -Force -Path $Dir | Out-Null
 if ($Src -and (Test-Path (Join-Path $Src 'helper.ps1'))) { Copy-Item (Join-Path $Src 'helper.ps1') $Dir -Force }
 else { (New-Object System.Net.WebClient).DownloadFile("$Url/tally-helper/helper.ps1", (Join-Path $Dir 'helper.ps1')) }
-@{ url = $Url; key = $Key; tally = 'http://localhost:9000' } | ConvertTo-Json | Set-Content (Join-Path $Dir 'config.json') -Encoding ASCII
+@{ url = $Url; key = $Key; tallyPorts = @(9000, 9001) } | ConvertTo-Json | Set-Content (Join-Path $Dir 'config.json') -Encoding ASCII
 
 @"
 # Removes the Accounts OS Tally helper from this PC.

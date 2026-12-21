@@ -7,7 +7,7 @@ import { balancesRequest, companiesRequest, ledgersRequest, matchCompany, parseC
 // runs the jobs it is given against TallyPrime (localhost:9000), and posts Tally's raw answer to ?action=result.
 // All the thinking happens here; the helper only relays. Stage 1: read-only jobs (companies, ledgers + balances).
 
-export const HELPER_VERSION = '1.1.0';   // public/tally-helper/helper.ps1 — helpers from 1.1.0 update themselves to this
+export const HELPER_VERSION = '1.2.0';   // public/tally-helper/helper.ps1 — helpers from 1.1.0 update themselves to this
 // Ledger names change rarely; balances are what Dues compares. Asking Tally for every ledger's balance at once took
 // over 100 s on Dinesh's PC (21 Dec), so names and debtor balances are separate reads.
 const LEDGERS_EVERY_H = 6, BALANCES_EVERY_H = 2, COMPANIES_EVERY_H = 0.25,   // open companies: cheap (0.01 s), so a company Dinesh opens links within 15 min
@@ -80,10 +80,31 @@ export async function setTallyCompany(code: string, company: string | null, acto
 }
 
 /** The helper checking in. Records how it and Tally are, plans due work, hands out up to three jobs. */
-export async function poll(agent: Agent, info: { version?: string; host?: string; tallyUp?: boolean; tallyInfo?: string; started?: boolean }) {
+type Instance = { port?: number; up?: boolean; companies?: string[] };
+
+/** Link each business to its Tally company the first time the name makes it obvious. */
+async function linkCompanies(companies: string[]) {
+  const linked: Record<string, string> = {};
+  for (const e of await entities()) {
+    if (e.tally_company) continue;
+    const c = matchCompany(e.name, companies);
+    if (c) { must(await db().from('acc_entities').update({ tally_company: c }).eq('id', e.id), 'link company'); linked[e.code] = c; await audit('tally helper', 'tally.company', 'entity', e.code, { company: c, auto: true }); }
+  }
+  return linked;
+}
+
+export async function poll(agent: Agent, info: { version?: string; host?: string; tallyUp?: boolean; tallyInfo?: string; started?: boolean; instances?: Instance[] }) {
   const now = new Date().toISOString();
   const tallyUp = info.tallyUp === true;
-  must(await db().from('acc_tally_agents').update({ last_seen: now, version: String(info.version || '').slice(0, 20) || null, host: String(info.host || '').slice(0, 80) || null, tally_up: tallyUp, tally_info: String(info.tallyInfo || '').slice(0, 200) || null }).eq('id', agent.id), 'check in');
+  // From 1.2.0 the helper looks for Tally itself (every 10 min, on each port: one window or two) and reports what is open where.
+  const reports = Array.isArray(info.instances);
+  const companies = reports ? [...new Set(info.instances!.filter(i => i.up).flatMap(i => (i.companies || []).map(String)))] : null;
+  const companiesChanged = companies && JSON.stringify(companies) !== JSON.stringify(agent.companies || []);
+  must(await db().from('acc_tally_agents').update({
+    last_seen: now, version: String(info.version || '').slice(0, 20) || null, host: String(info.host || '').slice(0, 80) || null, tally_up: tallyUp, tally_info: String(info.tallyInfo || '').slice(0, 300) || null,
+    ...(companies && tallyUp ? { companies, companies_at: now } : {}),
+  }).eq('id', agent.id), 'check in');
+  if (companies && tallyUp) { agent.companies = companies; if (companiesChanged) await linkCompanies(companies); }
 
   // A helper that has just started can't still be working on anything: whatever it had is lost (PC switched off,
   // helper updated), so hand it out again now rather than waiting for the 10-minute timeout.
@@ -102,7 +123,7 @@ export async function poll(agent: Agent, info: { version?: string; host?: string
 
   // Plan due work.
   open = await openJobs();
-  if ((!agent.companies_at || agent.companies_at < hoursAgo(COMPANIES_EVERY_H)) && !open.some(j => j.kind === 'companies'))
+  if (!reports && (!agent.companies_at || agent.companies_at < hoursAgo(COMPANIES_EVERY_H)) && !open.some(j => j.kind === 'companies'))
     await enqueue('companies', null, companiesRequest(), 'schedule');
   for (const e of await entities()) {
     if (!e.tally_company || (agent.companies && !agent.companies.includes(e.tally_company))) continue;
@@ -148,13 +169,7 @@ export async function result(agent: Agent, b: { id?: string; ok?: boolean; respo
     if (job.kind === 'companies') {
       const companies = parseCompanies(b.response);
       must(await db().from('acc_tally_agents').update({ companies, companies_at: new Date().toISOString() }).eq('id', agent.id), 'companies');
-      // First time: link each business to its Tally company when the name makes it obvious.
-      const linked: Record<string, string> = {};
-      for (const e of await entities()) {
-        if (e.tally_company) continue;
-        const c = matchCompany(e.name, companies);
-        if (c) { must(await db().from('acc_entities').update({ tally_company: c }).eq('id', e.id), 'link company'); linked[e.code] = c; await audit('tally helper', 'tally.company', 'entity', e.code, { company: c, auto: true }); }
-      }
+      const linked = await linkCompanies(companies);
       await finish({ status: 'done', result: { companies, linked } });
       return { ok: true };
     }

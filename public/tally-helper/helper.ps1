@@ -4,6 +4,11 @@
 # it only makes outgoing calls to Accounts OS.
 # This version only READS from Tally: it refuses any request that is not an Export.
 #
+# One window or two: Dinesh may keep both companies in one Tally window, or each in its own window. Each Tally
+# window answers on its own port (9000, and 9001 for a second copy of TallyPrime). Every 10 minutes the helper asks
+# each port which companies are open there, and sends each read to the window that has that company open.
+# Between those checks it does not touch Tally unless there is something to read.
+#
 #   helper.ps1          run (started at sign-in by the shortcut in the Startup folder)
 #   helper.ps1 -Test    one pass with messages on screen, to check the setup
 #
@@ -13,7 +18,7 @@
 param([switch]$Test)
 
 $ErrorActionPreference = 'Stop'
-$Version = '1.1.0'
+$Version = '1.2.0'
 $Dir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $Log = Join-Path $Dir 'helper.log'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
@@ -30,7 +35,14 @@ function Write-Log([string]$msg) {
 $Config = Get-Content (Join-Path $Dir 'config.json') -Raw | ConvertFrom-Json
 $Url = ([string]$Config.url).TrimEnd('/')
 $Key = [string]$Config.key
-$TallyUrl = if ($Config.tally) { [string]$Config.tally } else { 'http://localhost:9000' }
+# Ports to look for Tally on. config.json may list them as "tallyPorts"; older configs have one "tally" URL.
+$Ports = @(9000, 9001)
+if ($Config.tallyPorts) { $Ports = @($Config.tallyPorts | ForEach-Object { [int]$_ }) }
+elseif ($Config.tally -and ([string]$Config.tally -match ':(\d+)')) { $Ports = @([int]$Matches[1]) + @(9000, 9001) | Select-Object -Unique }
+$DiscoverEveryMin = 10
+$script:Instances = @()
+$script:DiscoveredAt = [datetime]::MinValue
+$CompaniesXml = '<ENVELOPE><HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST><TYPE>Collection</TYPE><ID>AOSCompanies</ID></HEADER><BODY><DESC><STATICVARIABLES><SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT></STATICVARIABLES><TDL><TDLMESSAGE><COLLECTION NAME="AOSCompanies" ISMODIFY="No"><TYPE>Company</TYPE><FETCH>Name</FETCH></COLLECTION></TDLMESSAGE></TDL></DESC></BODY></ENVELOPE>'
 
 $TallyTimeoutMs = 8 * 60 * 1000   # big reads (thousands of ledgers on a server copy of the data) can take minutes
 $AosTimeoutMs = 60 * 1000
@@ -69,18 +81,60 @@ function Invoke-Http([string]$url, [string]$body, [string]$contentType, [hashtab
   return $text
 }
 
-function Test-Tally {
-  try { $r = Invoke-Http $TallyUrl $null $null $null 15000; return @{ up = $true; info = $r.Trim() } }
-  catch { return @{ up = $false; info = [string]$_ } }
-}
-
 function Test-ReadOnly([string]$xml) {
   return ($xml -match '<TALLYREQUEST>\s*Export\s*</TALLYREQUEST>') -and -not ($xml -match '<TALLYREQUEST>\s*Import')
 }
 
+# Ask every port which companies are open there. A port nobody listens on is skipped at once (no cost).
+function Find-Tally {
+  $found = @()
+  foreach ($p in $Ports) {
+    try {
+      $r = Invoke-Http "http://localhost:$p" $CompaniesXml 'text/xml; charset=utf-8' $null 60000
+      $names = @([regex]::Matches($r, '<COMPANY\b[^>]*?\bNAME="([^"]*)"') | ForEach-Object { [System.Net.WebUtility]::HtmlDecode($_.Groups[1].Value) } | Select-Object -Unique)
+      $found += @{ port = $p; up = $true; companies = $names; info = '' }
+    } catch {
+      $msg = [string]$_
+      if ($msg -notmatch 'refused|Unable to connect|No connection could be made') { $found += @{ port = $p; up = $false; companies = @(); info = $msg } }
+    }
+  }
+  $script:Instances = $found
+  $script:DiscoveredAt = Get-Date
+  $summary = ($found | ForEach-Object { if ($_.up) { 'port ' + $_.port + ': ' + $(if ($_.companies.Count) { $_.companies -join ', ' } else { 'no company open' }) } else { 'port ' + $_.port + ': not answering (busy?)' } }) -join ' | '
+  if (-not $summary) { $summary = 'Tally is not running (nothing on ports ' + ($Ports -join ', ') + ')' }
+  Write-Log ('Tally: ' + $summary)
+  return $summary
+}
+
+function Get-TallyPort([string]$company) {
+  foreach ($i in $script:Instances) { if ($i.up -and (-not $company -or ($i.companies -contains $company))) { return $i.port } }
+  return $null
+}
+
 function Invoke-Tally([string]$xml) {
   if (-not (Test-ReadOnly $xml)) { throw 'Refused by the helper: this version only reads from Tally' }
-  return Invoke-Http $TallyUrl $xml 'text/xml; charset=utf-8' $null $TallyTimeoutMs
+  # The open-companies question is answered from every window at once.
+  if ($xml -match '<ID>AOSCompanies</ID>') {
+    Find-Tally | Out-Null
+    $all = @($script:Instances | ForEach-Object { $_.companies } | Select-Object -Unique)
+    return '<ENVELOPE><BODY><DATA><COLLECTION>' + (($all | ForEach-Object { '<COMPANY NAME="' + [System.Security.SecurityElement]::Escape($_) + '"/>' }) -join '') + '</COLLECTION></DATA></BODY></ENVELOPE>'
+  }
+  $company = ''
+  if ($xml -match '<SVCURRENTCOMPANY>([^<]*)</SVCURRENTCOMPANY>') { $company = [System.Net.WebUtility]::HtmlDecode($Matches[1]) }
+  $port = Get-TallyPort $company
+  if (-not $port) { Find-Tally | Out-Null; $port = Get-TallyPort $company }   # Dinesh may have just opened it, or switched windows
+  if (-not $port) { throw $(if ($company) { "The company '$company' is not open in Tally (looked on ports $($Ports -join ', '))" } else { 'Tally is not answering' }) }
+  $resp = $null
+  try { $resp = Invoke-Http "http://localhost:$port" $xml 'text/xml; charset=utf-8' $null $TallyTimeoutMs }
+  catch { if ([string]$_ -notmatch 'refused|Unable to connect|No connection could be made') { throw } }   # that window was closed
+  # The window answered but the company isn't open there any more (Dinesh moved between one window and two): look again, try once more.
+  if ($null -eq $resp -or ($company -and ($resp -match 'Could not find Company' -or $resp -match '<CMPINFO>[\s\S]*?<COMPANY>0</COMPANY>'))) {
+    Find-Tally | Out-Null
+    $again = Get-TallyPort $company
+    if (-not $again) { throw "The company '$company' is not open in Tally (looked on ports $($Ports -join ', '))" }
+    if ($again -ne $port -or $null -eq $resp) { $resp = Invoke-Http "http://localhost:$again" $xml 'text/xml; charset=utf-8' $null $TallyTimeoutMs }
+  }
+  return $resp
 }
 
 function Invoke-AOS([string]$action, $body) {
@@ -106,9 +160,11 @@ function Update-Helper([string]$want) {
 
 function Invoke-Pass {
   $wait = 60
-  $t = Test-Tally
-  if ($Test) { Write-Log ('Tally on {0}: {1}' -f $TallyUrl, $(if ($t.up) { 'answering - ' + $t.info } else { 'NOT answering - ' + $t.info })) }
-  $r = Invoke-AOS 'poll' @{ version = $Version; host = $env:COMPUTERNAME; tallyUp = $t.up; tallyInfo = $t.info; started = (-not $script:Polled) }
+  # Look at Tally only every 10 minutes (or in a test); in between, Tally is touched only to answer a read.
+  if ($Test -or ((Get-Date) - $script:DiscoveredAt).TotalMinutes -ge $DiscoverEveryMin) { $script:Summary = Find-Tally }
+  $up = @($script:Instances | Where-Object { $_.up }).Count -gt 0
+  $inst = @($script:Instances | ForEach-Object { @{ port = $_.port; up = $_.up; companies = @($_.companies) } })
+  $r = Invoke-AOS 'poll' @{ version = $Version; host = $env:COMPUTERNAME; tallyUp = $up; tallyInfo = $script:Summary; instances = $inst; started = (-not $script:Polled) }
   $script:Polled = $true
   if ($Test) { Write-Log ('Accounts OS: key accepted. {0}' -f $(if ($r.note) { $r.note } else { 'Jobs waiting: ' + @($r.jobs).Count })) }
   if ($r.next) { $wait = [int]$r.next }
@@ -121,6 +177,7 @@ function Invoke-Pass {
     try { $res = @{ id = $job.id; ok = $true; response = (Invoke-Tally ([string]$job.request)); ms = $sw.ElapsedMilliseconds } }
     catch { $res = @{ id = $job.id; ok = $false; error = [string]$_; ms = $sw.ElapsedMilliseconds } }
     Invoke-AOS 'result' $res | Out-Null
+    if (-not $res.ok -and $res.error -match 'timed out|not open') { $script:DiscoveredAt = [datetime]::MinValue }   # look again next time
     Write-Log ('Job {0}: {1} ({2} ms)' -f $job.id, $(if ($res.ok) { 'answered, ' + $res.response.Length + ' characters' } else { 'failed - ' + $res.error }), $res.ms)
   }
   return $wait

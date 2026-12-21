@@ -8,6 +8,18 @@ A small PowerShell program on Dinesh's PC, where TallyPrime (Edit Log 7.0, Gold)
 - It only makes outgoing calls. Nothing on the PC is opened to the internet.
 - All logic is in Accounts OS (`src/lib/tallyagent.ts`, `src/lib/tallyxml.ts`); the helper only relays.
 
+## One Tally window or two (helper 1.2.0)
+The helper checks ports 9000 and 9001 every 10 minutes. It asks each one which companies are open there and sends each read to the window that has that company. Dinesh can work either way, and change between them on any day, without telling the tool:
+- **One window:** both companies loaded in one TallyPrime (Settings → Startup → Load companies on startup). Everything goes to port 9000.
+- **Two windows:** FTG in the main TallyPrime (port 9000) and TSB in a second copy of TallyPrime whose connection is set to **port 9001**. One-time setup by Raja:
+  1. Install or copy TallyPrime into a second folder.
+  2. In that copy: F1 → Settings → Connectivity → Client/Server configuration → TallyPrime acts as **Both**, Port **9001**.
+  3. Point it at the same data on the server.
+
+  Each window uses one user of the Gold licence.
+
+If a window closes, or a company moves to the other window, the helper finds it again and retries once. If the company isn't open anywhere, the read fails with "not open in Tally" and is retried later. Between checks the helper doesn't touch Tally unless there's something to read, so it never queues behind Dinesh's work.
+
 ## Stage 1: read only
 Two kinds of read, both TallyPrime `Export` requests:
 

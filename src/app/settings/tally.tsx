@@ -36,6 +36,7 @@ export default function TallyCard({ s, isAdmin, canWrite }: { s: TallyStatus; is
             <span className="small muted"> · last seen {when(a.last_seen)}{a.host ? ` on ${a.host}` : ''}{a.version ? ` · helper ${a.version}` : ''}{a.version && a.version !== s.latest ? ` (updates itself to ${s.latest} from 1.1.0 on; 1.0.0 needs the install line run once more)` : ''}</span></div>
           {!s.online && a.last_seen && <div className="small muted">Normal outside office hours. Requests wait and run when Dinesh&apos;s PC is next on.</div>}
           {companies.length > 0 && <div className="small">Open in Tally: {companies.join(' · ')} <span className="muted">({when(a.companies_at)})</span></div>}
+          {a.tally_info && /port \d+/.test(a.tally_info) && <div className="small muted">Windows: {a.tally_info.replace(/\|/g, '·')}</div>}
         </div>
       )}
 
@@ -61,7 +62,7 @@ export default function TallyCard({ s, isAdmin, canWrite }: { s: TallyStatus; is
       {a && canWrite && (
         <div className="row" style={{ marginTop: 10 }}>
           <button className="btn" disabled={busy} onClick={() => run(tallyRefreshAction)}>{busy ? 'Asking…' : 'Refresh from Tally now'}</button>
-          <span className="small muted">Otherwise open companies every 15 minutes, balances every 2 hours and names every 6 hours while the PC is on.</span>
+          <span className="small muted">Otherwise open companies every 10 minutes (one Tally window or two), balances every 2 hours and names every 6 hours while the PC is on.</span>
         </div>
       )}
       {msg && <p className="small" style={{ color: msg.ok ? 'var(--ok)' : 'var(--bad)' }}>{msg.text}</p>}
