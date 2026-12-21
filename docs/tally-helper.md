@@ -28,17 +28,18 @@ Other safety checks:
 - Jobs not answered in 10 minutes (for example, the PC went off) are retried up to 3 times.
 
 ## Install (Raja, on Dinesh's PC)
-1. Tanay signs in to Accounts OS, opens **Settings → Tally**, clicks **Create helper key**, then downloads `install.ps1` and `helper.ps1`. He sends Raja both files and the key.
-2. On Dinesh's PC, signed in to Windows as Dinesh, with Tally open:
-   - put both files in one folder;
-   - open PowerShell in that folder;
-   - run `powershell -ExecutionPolicy Bypass -File .\install.ps1`
+Same method as the Tuk Tuk purchase tool: one line, no files to pass around.
+1. Tanay opens **Settings → Tally**, clicks **Create helper key** and sends the key to Raja privately (WhatsApp).
+2. On Dinesh's PC, signed in to Windows as Dinesh, with Tally open: Start → type PowerShell → open Windows PowerShell (no admin needed), paste this line and press Enter:
+   `iex (irm https://accounts-os-kappa.vercel.app/tally-helper/install.ps1)`
 3. Paste the key when asked. The installer:
-   - copies the helper to `%LOCALAPPDATA%\AccountsOS\TallyHelper` (no admin rights needed);
+   - downloads `helper.ps1` into `%LOCALAPPDATA%\AccountsOS\TallyHelper`;
    - adds a hidden shortcut to Dinesh's Startup folder;
    - runs a check (is Tally answering on port 9000? does Accounts OS accept the key?);
    - starts the helper.
 4. Settings → Tally should show **Connected** within a minute, with both companies listed.
+
+The scripts under `/tally-helper/` are public and served as text, since `irm` needs that. They hold no secrets; the key does.
 
 **Log:** `%LOCALAPPDATA%\AccountsOS\TallyHelper\helper.log`
 

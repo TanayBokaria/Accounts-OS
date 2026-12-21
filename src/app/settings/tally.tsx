@@ -88,8 +88,8 @@ export default function TallyCard({ s, isAdmin, canWrite }: { s: TallyStatus; is
               <p><b>Helper key</b> (shown once; copy it now):</p>
               <div className="row"><code className="key">{key}</code><button className="btn sm" onClick={() => navigator.clipboard?.writeText(key)}>Copy</button></div>
               <ol className="small steps">
-                <li>Download <a href="/tally-helper/install.ps1" download>install.ps1</a> and <a href="/tally-helper/helper.ps1" download>helper.ps1</a> and send both to Raja with this key.</li>
-                <li>On Dinesh&apos;s PC, signed in as Dinesh, with Tally open: put both files in one folder, open PowerShell there and run<br /><code>powershell -ExecutionPolicy Bypass -File .\install.ps1</code></li>
+                <li>Send this key to Raja privately (WhatsApp), not in the same email as the steps.</li>
+                <li>On Dinesh&apos;s PC, signed in as Dinesh, with Tally open: Start → type PowerShell → open Windows PowerShell, paste this line and press Enter:<br /><code>iex (irm https://accounts-os-kappa.vercel.app/tally-helper/install.ps1)</code></li>
                 <li>Paste the key when asked. It checks Tally and Accounts OS, then runs hidden and starts with Windows.</li>
               </ol>
             </div>
@@ -97,7 +97,7 @@ export default function TallyCard({ s, isAdmin, canWrite }: { s: TallyStatus; is
             <div className="row">
               <button className="btn" disabled={busy} onClick={() => { if (!a || confirm('A new key stops the current helper until it is re-installed with the new key. Continue?')) start(async () => { const r = await tallyKeyAction(); if (r.ok && r.key) setKey(r.key); else setMsg({ ok: false, text: r.ok ? 'No key' : r.error }); router.refresh(); }); }}>{a ? 'New helper key' : 'Create helper key'}</button>
               {a && <button className="btn danger" disabled={busy} onClick={() => { if (confirm('Turn the helper off? It stops reading from Tally until a new key is installed.')) run(tallyRevokeAction); }}>Turn helper off</button>}
-              <span className="small muted">Install files: <a href="/tally-helper/install.ps1" download>install.ps1</a> · <a href="/tally-helper/helper.ps1" download>helper.ps1</a></span>
+              <span className="small muted">Install on Dinesh&apos;s PC with: <code>iex (irm https://accounts-os-kappa.vercel.app/tally-helper/install.ps1)</code></span>
             </div>
           )}
         </div>

@@ -179,4 +179,4 @@ Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS.
     - Raja installs it.
     - Then link any members whose `tally_ledger` isn't set (shown under "Not compared" on Dues).
     - Stage 2 is posting bank vouchers, after the backup check.
-
+  - Install changed to one line, as on the Tuk Tuk purchase tool: `iex (irm https://accounts-os-kappa.vercel.app/tally-helper/install.ps1)`. `/tally-helper/` is public and served as text/plain (next.config headers). The installer downloads helper.ps1 itself when it isn't next to it.

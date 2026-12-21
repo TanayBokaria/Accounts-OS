@@ -1,17 +1,18 @@
 # Accounts OS - install the Tally helper on this PC (the one where TallyPrime runs).
-# Put install.ps1 and helper.ps1 in one folder, open PowerShell in that folder and run:
-#   powershell -ExecutionPolicy Bypass -File .\install.ps1
-# It asks for the helper key from Accounts OS (Settings > Tally). No administrator rights needed.
+# In Windows PowerShell (no administrator rights needed), paste this one line and press Enter:
+#   iex (irm https://accounts-os-kappa.vercel.app/tally-helper/install.ps1)
+# It asks for the helper key from Accounts OS (Settings > Tally), downloads helper.ps1 and sets it to start with Windows.
 # To remove later: powershell -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\AccountsOS\TallyHelper\uninstall.ps1"
 
-param([string]$Key, [string]$Url = 'https://accounts-os-kappa.vercel.app')
 $ErrorActionPreference = 'Stop'
-$Src = Split-Path -Parent $MyInvocation.MyCommand.Path
+$Url = 'https://accounts-os-kappa.vercel.app'
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+$Key = $env:AOS_TALLY_KEY
+$Src = if ($PSCommandPath) { Split-Path -Parent $PSCommandPath } else { $null }   # empty when run with iex (irm ...)
 $Dir = Join-Path $env:LOCALAPPDATA 'AccountsOS\TallyHelper'
 $Lnk = Join-Path ([Environment]::GetFolderPath('Startup')) 'Accounts OS Tally helper.lnk'
 $Ps = Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe'
 
-if (-not (Test-Path (Join-Path $Src 'helper.ps1'))) { throw 'helper.ps1 must be in the same folder as install.ps1' }
 if (-not $Key) { $Key = Read-Host 'Paste the helper key from Accounts OS (Settings > Tally)' }
 $Key = $Key.Trim()
 if ($Key -notmatch '^aos_tally_[A-Za-z0-9_-]{20,}$') { throw 'That is not a helper key. It starts with aos_tally_' }
@@ -21,7 +22,8 @@ Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $
   ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 
 New-Item -ItemType Directory -Force -Path $Dir | Out-Null
-Copy-Item (Join-Path $Src 'helper.ps1') $Dir -Force
+if ($Src -and (Test-Path (Join-Path $Src 'helper.ps1'))) { Copy-Item (Join-Path $Src 'helper.ps1') $Dir -Force }
+else { (New-Object System.Net.WebClient).DownloadFile("$Url/tally-helper/helper.ps1", (Join-Path $Dir 'helper.ps1')) }
 @{ url = $Url; key = $Key; tally = 'http://localhost:9000' } | ConvertTo-Json | Set-Content (Join-Path $Dir 'config.json') -Encoding ASCII
 
 @"
