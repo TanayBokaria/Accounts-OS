@@ -4,7 +4,7 @@ import 'server-only';
 // Dinesh corrects it (cash and Google Pay payers, etc.). The app reads it with the accounts mailbox's
 // Google access (read-only) and records every co-working receipt, matched to the member's open invoice.
 import { allRows, audit, db, must } from './db';
-import { accessTokenFor } from './google';
+import { accessTokenFor, forgetToken } from './google';
 import { Entity } from './billing';
 import { fyOf, todayIST } from './money';
 
@@ -72,25 +72,32 @@ export function matchMember(particulars: string, members: Member[]): Member | nu
 }
 
 /** The current FY's Bank Recd tab, as the accounts mailbox sees it. */
-export async function readBankSheetRows(entity: Entity & { bank_sheet_id: string | null }): Promise<string[][]> {
+// The sheet is read fresh for every sync; Bank → Tally may reuse a read up to 5 minutes old (names Dinesh typed there).
+const sheetCache = new Map<string, { at: number; rows: string[][] }>();
+
+/** The current year's "Bank Recd" tab, every column and row (months sit side by side, newest on the left, so columns run out first). `maxAgeMs` > 0 allows a recent read to be reused. */
+export async function readBankSheetRows(entity: Entity & { bank_sheet_id: string | null }, maxAgeMs = 0): Promise<string[][]> {
   if (!entity.bank_sheet_id || !entity.sender_email) throw new Error('No bank sheet set up');
-  const token = await accessTokenFor(entity.sender_email);
   const tab = `Bank Recd - ${fyOf(todayIST())}`;
-  const url = `https://sheets.googleapis.com/v4/spreadsheets/${entity.bank_sheet_id}/values/${encodeURIComponent(`'${tab}'!A1:AZ250`)}?valueRenderOption=FORMATTED_VALUE`;
+  const key = `${entity.bank_sheet_id}|${tab}`;
+  const kept = sheetCache.get(key);
+  if (maxAgeMs > 0 && kept && Date.now() - kept.at < maxAgeMs) return kept.rows;
+  const token = await accessTokenFor(entity.sender_email);
+  const url = `https://sheets.googleapis.com/v4/spreadsheets/${entity.bank_sheet_id}/values/${encodeURIComponent(`'${tab}'!A1:ZZ5000`)}?valueRenderOption=FORMATTED_VALUE`;
   const r = await fetch(url, { headers: { authorization: `Bearer ${token}` }, cache: 'no-store' });
   const j = await r.json();
+  if (r.status === 401) forgetToken(entity.sender_email);
   if (!r.ok) throw new Error(`Could not read the bank sheet (${j.error?.message || r.status}). Reconnect the mailbox in Settings.`);
-  return j.values || [];
+  const rows = (j.values || []) as string[][];
+  sheetCache.set(key, { at: Date.now(), rows });
+  return rows;
 }
 
 export async function syncBankSheet(entity: Entity & { bank_sheet_id: string | null }, actor: string) {
   if (!entity.bank_sheet_id || !entity.sender_email) return { skipped: 'No bank sheet set up' };
-  const token = await accessTokenFor(entity.sender_email);
   const tab = `Bank Recd - ${fyOf(todayIST())}`;
-  const url = `https://sheets.googleapis.com/v4/spreadsheets/${entity.bank_sheet_id}/values/${encodeURIComponent(`'${tab}'!A1:AZ250`)}?valueRenderOption=FORMATTED_VALUE`;
-  const r = await fetch(url, { headers: { authorization: `Bearer ${token}` }, cache: 'no-store' });
-  const j = await r.json();
-  if (!r.ok) throw new Error(`Could not read the bank sheet (${j.error?.message || r.status}). Reconnect the mailbox in Settings.`);
+  const values = await readBankSheetRows(entity);
+  const j = { values };
   const receipts = parseSheet(j.values || []);
 
   // Only receipts from when the register starts (earlier ones paid invoices that aren't in the app).
@@ -99,7 +106,7 @@ export async function syncBankSheet(entity: Entity & { bank_sheet_id: string | n
   const inScope = receipts.filter(x => x.date >= from);
 
   const members = must(await db().from('acc_members').select('id,name,short_name,bank_names,deducts_tds').eq('entity_id', entity.id), 'members') as Member[];
-  const existing = (await allRows(() => db().from('acc_payments').select('id,bank_ref,invoice_id,matched_by,amount,paid_on').eq('entity_id', entity.id).eq('source', 'bank_sheet').order('id'), 'payments')) as unknown as { id: string; bank_ref: string; invoice_id: string | null; matched_by: string | null; amount: number; paid_on: string }[];
+  const existing = (await allRows(() => db().from('acc_payments').select('id,bank_ref,invoice_id,matched_by,amount,paid_on,particulars,member_id,tds').eq('entity_id', entity.id).eq('source', 'bank_sheet').order('id'), 'payments')) as unknown as { id: string; bank_ref: string; invoice_id: string | null; matched_by: string | null; amount: number; paid_on: string; particulars: string | null; member_id: string | null; tds: number | null }[];
   const byKey = new Map(existing.map(e => [e.bank_ref, e]));
   const open = ((await allRows(() => db().from('acc_invoices').select('id,member_id,invoice_date,taxable,total,paid_amount').eq('entity_id', entity.id).eq('status', 'sent').order('invoice_date').order('id'), 'open')) as unknown as OpenInv[])
     .map(i => ({ ...i, taxable: Number(i.taxable), total: Number(i.total), paid_amount: Number(i.paid_amount) }));
@@ -112,12 +119,17 @@ export async function syncBankSheet(entity: Entity & { bank_sheet_id: string | n
 
   const now = new Date().toISOString();
   let added = 0, matched = 0, unmatched = 0, removed = 0;
+  const seen: string[] = [];
   for (const x of inScope) {
     const had = byKey.get(x.key);
     if (had) {
       byKey.delete(x.key);
-      must(await db().from('acc_payments').update({ particulars: x.particulars, sheet_seen_at: now }).eq('id', had.id), 'touch');
-      if (had.invoice_id || had.matched_by) continue;            // already matched, or set aside by Dinesh
+      // Only a changed name is written row by row; "seen in the sheet" is stamped on all of them in one go below.
+      seen.push(had.id);
+      if (had.invoice_id || had.matched_by) {                    // already matched, or set aside by Dinesh
+        if (had.particulars !== x.particulars) must(await db().from('acc_payments').update({ particulars: x.particulars }).eq('id', had.id), 'rename');
+        continue;
+      }
     }
     const m = matchMember(x.particulars, members);
     let inv: OpenInv | undefined, tds = 0;
@@ -131,13 +143,18 @@ export async function syncBankSheet(entity: Entity & { bank_sheet_id: string | n
       }
     }
     const row = { member_id: m?.id || null, invoice_id: inv?.id || null, tds, matched_by: inv ? 'auto' : null, particulars: x.particulars, sheet_seen_at: now };
-    if (had) { must(await db().from('acc_payments').update(row).eq('id', had.id), 'rematch'); }
+    if (had) {
+      // Written only when the match changed; seeing it again in the sheet is stamped in one go below.
+      const same = had.member_id === row.member_id && had.invoice_id === row.invoice_id && Number(had.tds || 0) === row.tds && had.matched_by === row.matched_by && had.particulars === row.particulars;
+      if (!same) must(await db().from('acc_payments').update(row).eq('id', had.id), 'rematch');
+    }
     else {
       must(await db().from('acc_payments').insert({ entity_id: entity.id, paid_on: x.date, amount: x.amount, source: 'bank_sheet', bank_ref: x.key, created_by: actor, ...row }), 'insert payment');
       added++;
     }
     if (inv) matched++; else unmatched++;
   }
+  for (let i = 0; i < seen.length; i += 200) must(await db().from('acc_payments').update({ sheet_seen_at: now }).in('id', seen.slice(i, i + 200)), 'seen');
   // Receipts that were deleted or changed in the sheet (only inside the range the sheet still shows).
   const oldest = receipts.reduce((a, x) => (x.date < a ? x.date : a), todayIST());
   for (const gone of byKey.values()) {
@@ -154,12 +171,35 @@ export async function syncBankSheet(entity: Entity & { bank_sheet_id: string | n
 
 function addDays(iso: string, n: number) { const d = new Date(iso + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
 
-/** Called when the dashboard or dues page opens: syncs if the last sync is older than `minutes`. Never throws. */
-export async function syncIfStale(minutes = 1): Promise<{ at: string | null; note: string | null; error?: string }> {
-  const e = must(await db().from('acc_entities').select('*').eq('code', 'FTG').single(), 'entity') as Entity & { bank_sheet_id: string | null; last_bank_sync: string | null; last_bank_sync_note: string | null };
+/** Syncs if the last sync is older than `minutes`. Never throws. A failed try waits 5 minutes before the next. */
+export async function syncIfStale(minutes = 1, actor = 'auto sync'): Promise<{ at: string | null; note: string | null; error?: string }> {
+  const e = must(await db().from('acc_entities').select('*').eq('code', 'FTG').single(), 'entity') as Entity & { bank_sheet_id: string | null; last_bank_sync: string | null; last_bank_sync_note: string | null; last_bank_sync_try: string | null; last_bank_sync_error: string | null };
   const conn = (await db().from('acc_mail_connections').select('email').eq('email', e.sender_email || '').maybeSingle()).data;
   if (!conn) return { at: e.last_bank_sync, note: e.last_bank_sync_note, error: 'Receipts sync starts once the accounts mailbox is connected in Settings.' };
-  if (e.last_bank_sync && Date.now() - Date.parse(e.last_bank_sync) < minutes * 60e3) return { at: e.last_bank_sync, note: e.last_bank_sync_note };
-  try { const r = await syncBankSheet(e, 'auto sync'); return { at: new Date().toISOString(), note: r.note || null }; }
-  catch (err) { return { at: e.last_bank_sync, note: e.last_bank_sync_note, error: (err as Error).message }; }
+  if (!syncDue(e, minutes)) return { at: e.last_bank_sync, note: e.last_bank_sync_note, error: e.last_bank_sync_error || undefined };
+  must(await db().from('acc_entities').update({ last_bank_sync_try: new Date().toISOString() }).eq('id', e.id), 'sync try');
+  try {
+    const r = await syncBankSheet(e, actor);
+    if (e.last_bank_sync_error) must(await db().from('acc_entities').update({ last_bank_sync_error: null }).eq('id', e.id), 'clear sync error');
+    return { at: new Date().toISOString(), note: r.note || null };
+  } catch (err) {
+    const msg = (err as Error).message;
+    await db().from('acc_entities').update({ last_bank_sync_error: msg.slice(0, 500) }).eq('id', e.id);
+    return { at: e.last_bank_sync, note: e.last_bank_sync_note, error: msg };
+  }
+}
+
+function syncDue(e: { last_bank_sync: string | null; last_bank_sync_try: string | null; last_bank_sync_error: string | null }, minutes: number) {
+  if (minutes <= 0) return true;   // "Sync now" and the daily cron always run
+  if (e.last_bank_sync && Date.now() - Date.parse(e.last_bank_sync) < minutes * 60e3) return false;
+  if (e.last_bank_sync_error && e.last_bank_sync_try && Date.now() - Date.parse(e.last_bank_sync_try) < Math.max(minutes, 5) * 60e3) return false;
+  if (e.last_bank_sync_try && Date.now() - Date.parse(e.last_bank_sync_try) < 30e3) return false;   // another tab started one just now
+  return true;
+}
+
+/** For pages: what the last sync says, read straight from the database, and whether a sync should start now.
+ *  The page shows at once; the sync runs after it has been sent (see `after()` in the page). */
+export async function syncState(minutes = 1) {
+  const e = must(await db().from('acc_entities').select('sender_email,last_bank_sync,last_bank_sync_note,last_bank_sync_try,last_bank_sync_error').eq('code', 'FTG').single(), 'entity') as { sender_email: string | null; last_bank_sync: string | null; last_bank_sync_note: string | null; last_bank_sync_try: string | null; last_bank_sync_error: string | null };
+  return { at: e.last_bank_sync, note: e.last_bank_sync_note, error: e.last_bank_sync_error || undefined, due: syncDue(e, minutes) };
 }

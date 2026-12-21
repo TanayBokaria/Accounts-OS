@@ -11,15 +11,15 @@ import { suggestLedger } from './ledgermatch';
 export const HELPER_VERSION = '1.2.1';   // public/tally-helper/helper.ps1 — helpers from 1.1.0 update themselves to this
 // Ledger names change rarely; balances are what Dues compares. Asking Tally for every ledger's balance at once took
 // over 100 s on Dinesh's PC (21 Dec), so names and debtor balances are separate reads.
-const LEDGERS_EVERY_H = 6, BALANCES_EVERY_H = 2, SALES_EVERY_H = 3, COMPANIES_EVERY_H = 0.25,   // open companies: cheap (0.01 s), so a company Dinesh opens links within 15 min
+const LEDGERS_EVERY_H = 6, BALANCES_EVERY_H = 2, SALES_EVERY_H = 3, SALES_RECENT_DAYS = 60, SALES_FULL_EVERY_H = 20, PLAN_EVERY_MIN = 10, COMPANIES_EVERY_H = 0.25,   // open companies: cheap (0.01 s), so a company Dinesh opens links within 15 min
   STALE_MIN = 10, MAX_ATTEMPTS = 3, PER_POLL = 1;   // one read at a time: Tally serves requests one by one and Dinesh's screen waits while it does
 
 export type Agent = {
   id: string; name: string; created_by: string; created_at: string; revoked_at: string | null; last_seen: string | null;
-  version: string | null; host: string | null; tally_up: boolean | null; tally_info: string | null; companies: string[] | null; companies_at: string | null;
+  version: string | null; host: string | null; tally_up: boolean | null; tally_info: string | null; companies: string[] | null; companies_at: string | null; planned_at?: string | null;
 };
 type Ent = { id: string; code: string; name: string; tally_company: string | null; modules: string[] | null; invoice_prefix: string | null };
-type Job = { id: string; entity_id: string | null; kind: 'companies' | 'ledgers' | 'balances' | 'sales'; status: string; request: string; attempts: number; agent_id: string | null; created_at: string };
+type Job = { id: string; entity_id: string | null; kind: 'companies' | 'ledgers' | 'balances' | 'sales'; status: string; request: string; attempts: number; agent_id: string | null; created_at: string; picked_at?: string | null };
 
 const hash = (key: string) => createHash('sha256').update(key).digest('hex');
 const hoursAgo = (h: number) => new Date(Date.now() - h * 3600e3).toISOString();
@@ -54,7 +54,7 @@ export async function activeAgent(): Promise<Agent | null> {
 }
 
 async function openJobs(): Promise<Job[]> {
-  return must(await db().from('acc_tally_jobs').select('id,entity_id,kind,status,request,attempts,agent_id,created_at').in('status', ['queued', 'running']).order('created_at'), 'open jobs') as Job[];
+  return must(await db().from('acc_tally_jobs').select('id,entity_id,kind,status,request,attempts,agent_id,created_at,picked_at').in('status', ['queued', 'running']).order('created_at'), 'open jobs') as Job[];
 }
 
 async function enqueue(kind: Job['kind'], entityId: string | null, request: string, actor: string) {
@@ -102,7 +102,11 @@ export async function poll(agent: Agent, info: { version?: string; host?: string
   const reports = Array.isArray(info.instances);
   const companies = reports ? [...new Set(info.instances!.filter(i => i.up).flatMap(i => (i.companies || []).map(String)))] : null;
   const companiesChanged = companies && JSON.stringify(companies) !== JSON.stringify(agent.companies || []);
+  // Work is planned every 10 minutes (or when the helper starts, or the open companies change); check-ins in between
+  // only hand out jobs already waiting, e.g. from "Refresh from Tally now". About 2 queries instead of ~14.
+  const planDue = !!info.started || !!companiesChanged || !agent.planned_at || agent.planned_at < new Date(Date.now() - PLAN_EVERY_MIN * 60e3).toISOString();
   must(await db().from('acc_tally_agents').update({
+    ...(planDue && tallyUp ? { planned_at: now } : {}),
     last_seen: now, version: String(info.version || '').slice(0, 20) || null, host: String(info.host || '').slice(0, 80) || null, tally_up: tallyUp, tally_info: String(info.tallyInfo || '').slice(0, 300) || null,
     ...(companies && tallyUp ? { companies, companies_at: now } : {}),
   }).eq('id', agent.id), 'check in');
@@ -114,17 +118,32 @@ export async function poll(agent: Agent, info: { version?: string; host?: string
   // Helpers from 1.1.0 update themselves: send the update first, and no jobs, since it restarts straight away.
   if (newer(HELPER_VERSION, info.version) && !newer('1.1.0', info.version)) return { jobs: [], next: 1, update: { version: HELPER_VERSION } };
 
-  // Jobs handed out but never answered (PC switched off mid-job): try again, up to three times.
   let open = await openJobs();
-  for (const j of open.filter(j => j.status === 'running')) {
-    const picked = (must(await db().from('acc_tally_jobs').select('picked_at').eq('id', j.id).single(), 'job') as { picked_at: string | null }).picked_at;
-    if (picked && picked < new Date(Date.now() - STALE_MIN * 60e3).toISOString())
+  if (planDue) {
+    // Jobs handed out but never answered (PC switched off mid-job): try again, up to three times.
+    let moved = false;
+    for (const j of open.filter(j => j.status === 'running' && j.picked_at && j.picked_at < new Date(Date.now() - STALE_MIN * 60e3).toISOString())) {
       must(await db().from('acc_tally_jobs').update(j.attempts >= MAX_ATTEMPTS ? { status: 'failed', error: 'No answer from the helper', finished_at: now } : { status: 'queued' }).eq('id', j.id).eq('status', 'running'), 'requeue');
+      moved = true;
+    }
+    if (moved) open = await openJobs();
   }
   if (!tallyUp) return { jobs: [], next: 60, note: 'Tally is not answering on this PC' };
+  if (planDue) await plan(agent, open, reports);
 
-  // Plan due work.
-  open = await openJobs();
+  // Hand out the oldest queued jobs.
+  const queued = (await openJobs()).filter(j => j.status === 'queued').slice(0, PER_POLL);
+  const jobs: { id: string; request: string }[] = [];
+  for (const j of queued) {
+    const got = must(await db().from('acc_tally_jobs').update({ status: 'running', picked_at: now, agent_id: agent.id, attempts: j.attempts + 1 }).eq('id', j.id).eq('status', 'queued').select('id'), 'pick') as { id: string }[];
+    if (got.length) jobs.push({ id: j.id, request: j.request });
+  }
+  // Nothing to do: check back in 3 minutes (fewer Vercel calls; a Refresh waits at most that long).
+  return { jobs, next: jobs.length ? 5 : 180, ...(newer(HELPER_VERSION, info.version) ? { update: { version: HELPER_VERSION } } : {}) };
+}
+
+/** Queue whatever reads are due. */
+async function plan(agent: Agent, open: Job[], reports: boolean) {
   if (!reports && (!agent.companies_at || agent.companies_at < hoursAgo(COMPANIES_EVERY_H)) && !open.some(j => j.kind === 'companies'))
     await enqueue('companies', null, companiesRequest(), 'schedule');
   for (const e of await entities()) {
@@ -141,19 +160,16 @@ export async function poll(agent: Agent, info: { version?: string; host?: string
     if (e.modules?.includes('billing') && !open.some(j => j.kind === 'sales' && j.entity_id === e.id)) {
       const last = must(await db().from('acc_tally_vouchers').select('synced_at').eq('entity_id', e.id).order('synced_at', { ascending: false }).limit(1).maybeSingle(), 'last sales') as { synced_at: string } | null;
       const failed = must(await db().from('acc_tally_jobs').select('id').eq('entity_id', e.id).eq('kind', 'sales').eq('status', 'failed').gte('finished_at', hoursAgo(1)).limit(1), 'recent failure') as unknown[];
-      if (!failed.length && (!last || last.synced_at < hoursAgo(SALES_EVERY_H))) await enqueue('sales', e.id, salesRequest(e.tally_company, fyStart(todayIST()), todayIST()), 'schedule');
+      if (!failed.length && (!last || last.synced_at < hoursAgo(SALES_EVERY_H))) {
+        // The whole year once a day; in between only the last 60 days, so Tally does less work as the year fills up.
+        const full = must(await db().from('acc_tally_jobs').select('finished_at').eq('entity_id', e.id).eq('kind', 'sales').eq('status', 'done').eq('result->>full', 'true').gte('finished_at', hoursAgo(SALES_FULL_EVERY_H)).limit(1), 'last full read') as unknown[];
+        const today = todayIST(), start = fyStart(today);
+        const recent = new Date(Date.now() + 5.5 * 3600e3 - SALES_RECENT_DAYS * 86400e3).toISOString().slice(0, 10);
+        await enqueue('sales', e.id, salesRequest(e.tally_company, full.length && recent > start ? recent : start, today), 'schedule');
+      }
     }
   }
 
-  // Hand out the oldest queued jobs.
-  const queued = (await openJobs()).filter(j => j.status === 'queued').slice(0, PER_POLL);
-  const jobs: { id: string; request: string }[] = [];
-  for (const j of queued) {
-    const got = must(await db().from('acc_tally_jobs').update({ status: 'running', picked_at: now, agent_id: agent.id, attempts: j.attempts + 1 }).eq('id', j.id).eq('status', 'queued').select('id'), 'pick') as { id: string }[];
-    if (got.length) jobs.push({ id: j.id, request: j.request });
-  }
-  // Nothing to do: check back in 3 minutes (fewer Vercel calls; a Refresh waits at most that long).
-  return { jobs, next: jobs.length ? 5 : 180, ...(newer(HELPER_VERSION, info.version) ? { update: { version: HELPER_VERSION } } : {}) };
 }
 
 const newer = (a: string, b?: string) => {
@@ -194,7 +210,7 @@ export async function result(agent: Agent, b: { id?: string; ok?: boolean; respo
       if (from && to) must(await db().from('acc_tally_vouchers').delete().eq('entity_id', entityId).gte('vdate', from).lte('vdate', to).lt('synced_at', at), 'drop old sales');
       const moved = await keepNumbersAhead(entityId, vouchers);
       await audit('tally helper', 'tally.sales', 'entity', entityId, { vouchers: vouchers.length, from, to, numbering: moved });
-      await finish({ status: 'done', result: { vouchers: vouchers.length, numbering: moved } });
+      await finish({ status: 'done', result: { vouchers: vouchers.length, numbering: moved, full: !!from && from === fyStart(to || from), from, to } });
       return { ok: true };
     }
     if (job.kind === 'balances') {

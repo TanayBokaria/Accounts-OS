@@ -11,8 +11,13 @@ export default async function Settings({ searchParams }: { searchParams: Promise
   const u = await requireUser();
   const sp = await searchParams;
   const entity = await getEntity();
-  const conn = must(await db().from('acc_mail_connections').select('email,connected_by,connected_at').eq('email', entity.sender_email || '').maybeSingle(), 'mail') as { email: string; connected_by: string; connected_at: string } | null;
-  const users = must(await db().from('acc_app_users').select('email,name,role').order('role'), 'users') as { email: string; name: string | null; role: string }[];
+  const [connR, usersR, tally] = await Promise.all([
+    db().from('acc_mail_connections').select('email,connected_by,connected_at').eq('email', entity.sender_email || '').maybeSingle(),
+    db().from('acc_app_users').select('email,name,role').order('role'),
+    tallyStatus(),
+  ]);
+  const conn = must(connR, 'mail') as { email: string; connected_by: string; connected_at: string } | null;
+  const users = must(usersR, 'users') as { email: string; name: string | null; role: string }[];
   return (
     <>
       <h1>Settings</h1>
@@ -30,7 +35,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
         <div className="small">{entity.name} · {entity.address}<br />GSTIN {entity.gstin} · FSSAI {entity.fssai} · {entity.phone}<br />{entity.bank_name} {entity.bank_account} · IFSC {entity.bank_ifsc} · GPay {entity.gpay}<br />Signed for by {entity.signatory} · SAC {entity.sac} · title &quot;{entity.invoice_title}&quot; · place of supply {entity.show_place_of_supply ? 'shown' : 'hidden'}</div>
         <p className="small muted">To change these, ask Tanay (they are on every invoice).</p>
       </div>
-      <TallyCard s={await tallyStatus()} isAdmin={u.role === 'admin'} canWrite={u.role !== 'viewer'} />
+      <TallyCard s={tally} isAdmin={u.role === 'admin'} canWrite={u.role !== 'viewer'} />
       <Users users={users} isAdmin={u.role === 'admin'} />
     </>
   );

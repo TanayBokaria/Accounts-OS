@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { appUrl, exchangeCode } from '@/lib/google';
+import { appUrl, exchangeCode, forgetToken } from '@/lib/google';
 import { cookieOpts, COOKIE, makeSession, Session, verify } from '@/lib/session';
 import { audit, db } from '@/lib/db';
 
@@ -23,6 +23,7 @@ export async function GET(req: NextRequest) {
     if (!g.refresh_token || !g.scope.includes('gmail.send')) return NextResponse.redirect(`${appUrl()}/settings?error=${encodeURIComponent('Google did not grant send access. Try again and tick the Gmail box.')}`);
     if (!g.scope.includes('spreadsheets')) return NextResponse.redirect(`${appUrl()}/settings?error=${encodeURIComponent('Google did not grant access to read the bank sheet. Try again and tick the Google Sheets box.')}`);
     await db().from('acc_mail_connections').upsert({ email: g.email, refresh_token: g.refresh_token, connected_by: me.email, connected_at: new Date().toISOString() });
+    forgetToken(g.email);
     await audit(me.email, 'mail.connect', 'mail', g.email, null);
     return NextResponse.redirect(`${appUrl()}/settings?ok=connected`);
   }

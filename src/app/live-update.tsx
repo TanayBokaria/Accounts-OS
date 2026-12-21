@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 
-const EVERY = 5 * 60 * 1000;
+const EVERY = 10 * 60 * 1000;   // also on returning to the tab
 
 /** True while someone is typing or has an unsaved form open — never reload under them. */
 function busy() {
@@ -13,7 +13,7 @@ function busy() {
 
 /**
  * Keeps an open tab current without a hard refresh:
- * - every 5 minutes it refreshes the figures on the page (keeps whatever is being typed);
+ * - every 10 minutes (and when the tab is shown again) it refreshes the figures on the page (keeps whatever is being typed);
  * - when a new version of the app has been deployed, it reloads into it — at once if the person
  *   isn't in the middle of something, otherwise it shows a banner and reloads as soon as they are free.
  */

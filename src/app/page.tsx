@@ -4,21 +4,27 @@ import { addDays, firstOfMonth, inr, monthEnd, monthLabel, todayIST } from '@/li
 import { getEntity, paymentState, Invoice } from '@/lib/invoices';
 import PrepareRun from './prepare-run';
 import SyncStatus from './sync-status';
-import { syncIfStale } from '@/lib/banksync';
+import { syncIfStale, syncState } from '@/lib/banksync';
+import { after } from 'next/server';
 
 export const dynamic = 'force-dynamic';
 
 export default async function Home() {
   const u = await requireUser();
-  const sync = await syncIfStale();            // pull new bank receipts (at most once a minute)
-  const entity = await getEntity();
+  // Show the page at once from the database; pull new bank receipts (at most once a minute) just after it's sent.
+  const [sync, entity] = await Promise.all([syncState(), getEntity()]);
+  if (sync.due) after(() => syncIfStale().then(() => undefined));
   const today = todayIST();
   const thisMonth = firstOfMonth(today);
   const nextMonth = addDays(monthEnd(today), 1);
   const billMonth = Number(today.slice(8)) >= 20 ? nextMonth : thisMonth;
 
-  const runs = must(await db().from('acc_invoice_runs').select('id,period').eq('entity_id', entity.id).in('period', [thisMonth, nextMonth]), 'runs') as { id: string; period: string }[];
-  const invs = must(await db().from('acc_invoices').select('id,status,total,paid_amount,invoice_date,run_id').eq('entity_id', entity.id).gte('invoice_date', thisMonth).lte('invoice_date', monthEnd(nextMonth)), 'invoices') as Invoice[];
+  const [runsR, invsR] = await Promise.all([
+    db().from('acc_invoice_runs').select('id,period').eq('entity_id', entity.id).in('period', [thisMonth, nextMonth]),
+    db().from('acc_invoices').select('id,status,total,paid_amount,invoice_date,run_id').eq('entity_id', entity.id).gte('invoice_date', thisMonth).lte('invoice_date', monthEnd(nextMonth)),
+  ]);
+  const runs = must(runsR, 'runs') as { id: string; period: string }[];
+  const invs = must(invsR, 'invoices') as Invoice[];
 
   const stats = (period: string) => {
     const list = invs.filter(i => firstOfMonth(i.invoice_date) === period).map(i => ({ ...i, total: Number(i.total), paid_amount: Number(i.paid_amount) }));
@@ -35,7 +41,7 @@ export default async function Home() {
     <>
       <h1>This month</h1>
       <p className="sub" style={{ marginBottom: 6 }}>{entity.name} · invoices go out from {entity.sender_email}</p>
-      <SyncStatus at={sync.at} note={sync.note} error={sync.error} canWrite={u.role !== 'viewer'} />
+      <SyncStatus at={sync.at} note={sync.note} error={sync.error} canWrite={u.role !== 'viewer'} syncing={sync.due} />
       {[thisMonth, nextMonth].map(p => {
         const s = stats(p);
         if (!s.run && p !== billMonth && !s.sent) return null;

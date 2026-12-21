@@ -227,4 +227,24 @@ Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS.
   - Used now for: the ledger list (Bank → Tally and the member pages), debtor balances, Tally sales vouchers, the invoice register (Tally comparison, Dues, CSV export), bank-sheet payments and open invoices in the sync, and bank credits in payer learning.
   - Tested with 1,506 ledgers in the mock (which now caps at 1,000 like Supabase): all 1,506 reach the picker.
   - Any new query that can pass 1,000 rows must use `allRows`.
+- **21 Dec 2026: optimisation pass (migration 0011, no helper change).**
+  - **Bank sheet read.**
+    - Dinesh's "Bank Recd" tab has one ~12-column block per month, newest on the left. The old `A1:AZ250` read covered only about 4 months; August was already cut off.
+    - Now `A1:ZZ5000`, in one shared `readBankSheetRows()`. The sync reads fresh; Bank → Tally may reuse a read up to 5 min old.
+    - The n8n path is unaffected: the Apps Script sends the whole tab.
+  - **Receipts sync.**
+    - Home and Dues render from the database at once and run the sync with `after()` (`syncState()` + `syncIfStale()`). `SyncStatus` refreshes once 4 s later.
+    - `acc_entities.last_bank_sync_try/_error` keep the last try. A failed try waits 5 min; two tabs don't sync within 30 s; "Sync now" and the cron always run.
+    - Writes per sync on Dinesh's real sheet: about 68 → 1. "Seen" is stamped in one batch; a row is re-written only when its match or name changed.
+  - **Google access token** kept per instance until 5 min before expiry (`google.ts`). It's dropped on a 401 and on reconnect.
+  - **Pages.** Home, Dues and Settings run their queries in parallel.
+  - **Bank → Tally export** marks lines exported with one write per ledger, not per line.
+  - **Vercel.**
+    - `/api/version` is static (`force-static`, built once) and skips middleware.
+    - `LiveUpdate` refreshes every 10 min (it was 5).
+    - Unused `@supabase/ssr` and `@fontsource/open-sans` removed.
+  - **Tally check-ins.** Work is planned every 10 min, or on start or when the open companies change (`acc_tally_agents.planned_at`). An idle check-in makes 4 DB calls instead of 22.
+  - **Tally sales reads.** The full year is read once per 20 h (`result.full`); other reads cover the last 60 days.
+  - **Indexes.** 6 foreign-key indexes added, as Supabase's advisor suggested.
+  - **Not done, by choice:** scoping the PDF fonts to the PDF routes (risk to sending), and skipping lint in builds.
 

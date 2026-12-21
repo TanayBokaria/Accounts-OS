@@ -1,7 +1,8 @@
 import { requireUser } from '@/lib/auth';
 import { allRows, db, must } from '@/lib/db';
 import { getEntity, Invoice, paymentState } from '@/lib/invoices';
-import { syncIfStale } from '@/lib/banksync';
+import { syncIfStale, syncState } from '@/lib/banksync';
+import { after } from 'next/server';
 import { dmy, inr } from '@/lib/money';
 import SyncStatus from '../sync-status';
 import Unmatched from './unmatched';
@@ -14,10 +15,17 @@ export const dynamic = 'force-dynamic';
 // Same layout as Dinesh's "Co-working pending List": Inv No | Date | Client Name | Amount.
 export default async function Dues() {
   const u = await requireUser();
-  const sync = await syncIfStale();
-  const entity = await getEntity();
-  const rows = (await allRows(() => db().from('acc_invoices').select('id,number,seq,invoice_date,bill_to,taxable,total,paid_amount,status,member_id, acc_members(short_name,deducts_tds)')
-    .eq('entity_id', entity.id).eq('status', 'sent').order('seq').order('id'), 'dues')) as unknown as (Invoice & { acc_members: { short_name: string | null; deducts_tds: boolean } | null })[];
+  // Show the page at once from the database; pull new bank receipts just after it's sent.
+  const [sync, entity] = await Promise.all([syncState(), getEntity()]);
+  if (sync.due) after(() => syncIfStale().then(() => undefined));
+  // Everything on this page is read at the same time.
+  const [rowsR, looseR, payerNames, vsTally] = await Promise.all([allRows(() => db().from('acc_invoices').select('id,number,seq,invoice_date,bill_to,taxable,total,paid_amount,status,member_id, acc_members(short_name,deducts_tds)')
+    .eq('entity_id', entity.id).eq('status', 'sent').order('seq').order('id'), 'dues'),
+    db().from('acc_payments').select('id,paid_on,amount,particulars,member_id, acc_members(short_name,name)').eq('entity_id', entity.id).eq('source', 'bank_sheet').is('invoice_id', null).is('matched_by', null).order('paid_on'),
+    listPayerNames(),
+    duesVsTally('FTG'),
+  ]);
+  const rows = rowsR as unknown as (Invoice & { acc_members: { short_name: string | null; deducts_tds: boolean } | null })[];
   const due = rows.map(r => ({ ...r, total: Number(r.total), taxable: Number(r.taxable), paid_amount: Number(r.paid_amount) }))
     .filter(r => paymentState(r) !== 'paid')
     .map(r => {
@@ -27,14 +35,14 @@ export default async function Dues() {
     });
   const total = due.reduce((s, r) => s + r.balance, 0), expected = due.reduce((s, r) => s + r.expected, 0);
 
-  const loose = must(await db().from('acc_payments').select('id,paid_on,amount,particulars,member_id, acc_members(short_name,name)').eq('entity_id', entity.id).eq('source', 'bank_sheet').is('invoice_id', null).is('matched_by', null).order('paid_on'), 'unmatched') as unknown as
+  const loose = must(looseR, 'unmatched') as unknown as
     { id: string; paid_on: string; amount: number; particulars: string | null; member_id: string | null; acc_members: { short_name: string | null; name: string } | null }[];
 
   return (
     <>
       <h1>Co-working pending list</h1>
       <p className="sub" style={{ marginBottom: 6 }}>Sent invoices not fully paid yet, kept in step with the bank sheet.</p>
-      <SyncStatus at={sync.at} note={sync.note} error={sync.error} canWrite={u.role !== 'viewer'} />
+      <SyncStatus at={sync.at} note={sync.note} error={sync.error} canWrite={u.role !== 'viewer'} syncing={sync.due} />
       <table className="t cards dues" style={{ maxWidth: 820 }}>
         <thead><tr><th>Inv No</th><th>Date</th><th>Client Name</th><th className="n">Amount</th></tr></thead>
         <tbody>
@@ -54,8 +62,8 @@ export default async function Dues() {
             invoices={due.map(d => ({ id: d.id, label: `${d.number} · ${d.acc_members?.short_name || d.bill_to.name} · ₹${inr(d.balance)}`, taxable: d.taxable }))} canWrite={u.role !== 'viewer'} />
         </>
       )}
-      <TallyCompare data={await duesVsTally('FTG')} />
-      <div style={{ marginTop: 24 }}><PayerNames rows={await listPayerNames()} canWrite={u.role !== 'viewer'} /></div>
+      <TallyCompare data={vsTally} />
+      <div style={{ marginTop: 24 }}><PayerNames rows={payerNames} canWrite={u.role !== 'viewer'} /></div>
     </>
   );
 }

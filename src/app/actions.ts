@@ -172,10 +172,10 @@ export async function addUserAction(email: string, name: string, role: string): 
 export async function syncNowAction(): Promise<Result> {
   const u = await requireUser(true);
   return wrap(async () => {
-    const { syncBankSheet } = await import('@/lib/banksync');
-    const e = must(await db().from('acc_entities').select('*').eq('code', 'FTG').single(), 'entity');
-    const r = await syncBankSheet(e as never, u.email);
-    return 'note' in r ? r.note : r.skipped;
+    const { syncIfStale } = await import('@/lib/banksync');
+    const r = await syncIfStale(0, u.email);   // records the try and any error, like the automatic sync
+    if (r.error) throw new Error(r.error);
+    return r.note || 'Synced';
   });
 }
 

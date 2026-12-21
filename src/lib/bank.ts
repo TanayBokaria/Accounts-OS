@@ -65,7 +65,7 @@ async function context(e: Ent) {
   const memberLedger = (name: string) => members.find(m => [m.name, ...m.bank_names].some(b => compact(b) === compact(name)))?.tally_ledger || null;
   let sheet: SheetRow[] = [], sheetError: string | null = null;
   if (e.bank_sheet_id) {
-    try { sheet = parseSheet(await readBankSheetRows(e), true).map(r => ({ date: r.date, amount: r.amount, particulars: r.particulars })); }
+    try { sheet = parseSheet(await readBankSheetRows(e, 5 * 60e3), true).map(r => ({ date: r.date, amount: r.amount, particulars: r.particulars })); }
     catch (err) { sheetError = (err as Error).message; }
   }
   return { rules, known, memberLedger, sheet, sheetError };
@@ -103,7 +103,10 @@ export async function exportTally(code: string, from: string, to: string, actor:
   if (!pick.length) throw new Error('Nothing to export for these dates (already exported?)');
   const file = buildXlsx('Accounting Voucher', voucherRows(pick, bankLedger), { widths: [12, 14, 20, 10, 10, 38, 14, 10, 8, 8, 8, 8, 8, 8, 70] });
   const batch = `${from}_${to}_${Date.now()}`;
-  for (const l of pick) must(await db().from('acc_bank_txns').update({ exported_at: new Date().toISOString(), exported_by: actor, export_batch: batch, exported_ledger: l.useLedger }).eq('id', l.id), 'mark exported');
+  // One write per ledger rather than per line.
+  const at = new Date().toISOString(), byLedger = new Map<string, string[]>();
+  for (const l of pick) byLedger.set(l.useLedger!, [...(byLedger.get(l.useLedger!) || []), l.id]);
+  for (const [ledger, ids] of byLedger) must(await db().from('acc_bank_txns').update({ exported_at: at, exported_by: actor, export_batch: batch, exported_ledger: ledger }).in('id', ids), 'mark exported');
   await audit(actor, 'tally.export', 'entity', e.id, { from, to, vouchers: pick.length, reexport: pick.some(l => l.exported_at), batch });
   return { file, count: pick.length, code: e.code };
 }

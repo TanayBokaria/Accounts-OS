@@ -1,6 +1,6 @@
 import { requireUser } from '@/lib/auth';
 import MemberForm from '../member-form';
-import { allRows, db, must } from '@/lib/db';
+import { allRows, db } from '@/lib/db';
 import { getEntity } from '@/lib/invoices';
 
 export default async function NewMember() {

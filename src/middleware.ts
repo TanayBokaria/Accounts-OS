@@ -15,4 +15,5 @@ export async function middleware(req: NextRequest) {
   return NextResponse.redirect(url);
 }
 
-export const config = { matcher: ['/((?!_next/static|_next/image|favicon.ico).*)'] };
+// /api/version (the build id, public and harmless) skips middleware entirely, so open tabs checking it cost nothing.
+export const config = { matcher: ['/((?!_next/static|_next/image|favicon.ico|api/version).*)'] };

@@ -32,7 +32,14 @@ export async function exchangeCode(code: string) {
   return { email: String(idt.email).toLowerCase(), name: String(idt.name || idt.email), verified: !!idt.email_verified, refresh_token: j.refresh_token as string | undefined, scope: String(j.scope || '') };
 }
 
+// Google access tokens live about an hour. Keep each one (per server instance) and reuse it until 5 minutes
+// before it runs out, instead of asking Google for a new one on every sync and send.
+const tokens = new Map<string, { token: string; until: number }>();
+export const forgetToken = (sender: string) => { tokens.delete(sender); };
+
 export async function accessTokenFor(sender: string): Promise<string> {
+  const kept = tokens.get(sender);
+  if (kept && kept.until > Date.now()) return kept.token;
   const row = must(await db().from('acc_mail_connections').select('refresh_token').eq('email', sender).maybeSingle(), 'mail connection');
   if (!row) throw new Error(`${sender} is not connected for sending. Open Settings and connect it.`);
   const r = await fetch(TOKEN, {
@@ -41,6 +48,7 @@ export async function accessTokenFor(sender: string): Promise<string> {
   });
   const j = await r.json();
   if (!r.ok) throw new Error(`Gmail access for ${sender} failed (${j.error}). Reconnect it in Settings.`);
+  tokens.set(sender, { token: j.access_token, until: Date.now() + (Number(j.expires_in || 3600) - 300) * 1000 });
   return j.access_token;
 }
 
@@ -77,6 +85,7 @@ export async function sendMail(m: Mail): Promise<{ id: string; threadId: string 
     body: JSON.stringify(m.threadId ? { raw, threadId: m.threadId } : { raw }),
   });
   const j = await r.json();
+  if (r.status === 401) forgetToken(m.from);   // token withdrawn: the next try asks Google again
   if (!r.ok) throw new Error('Gmail send failed: ' + (j.error?.message || r.status));
   return { id: j.id, threadId: j.threadId };
 }
