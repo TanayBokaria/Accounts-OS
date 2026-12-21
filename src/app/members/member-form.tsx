@@ -4,8 +4,9 @@ import { useRouter } from 'next/navigation';
 import type { Member } from '@/lib/billing';
 import { gstinValid, STATES } from '@/lib/money';
 import { MemberInput, saveMemberAction } from '@/app/actions';
+import { suggestLedger } from '@/lib/ledgermatch';
 
-export default function MemberForm({ member, canWrite }: { member: Member | null; canWrite: boolean }) {
+export default function MemberForm({ member, canWrite, ledgers = [] }: { member: (Member & { tally_ledger?: string | null }) | null; canWrite: boolean; ledgers?: string[] }) {
   const router = useRouter();
   const [f, setF] = useState<MemberInput>({
     id: member?.id, name: member?.name || '', short_name: member?.short_name || '', address: (member?.address_lines || []).join('\n'),
@@ -13,6 +14,7 @@ export default function MemberForm({ member, canWrite }: { member: Member | null
     contact: member?.contact || '', deducts_tds: member?.deducts_tds || false, bank_names: (member?.bank_names || []).join('\n'),
     billing_cycle: member?.billing_cycle || 'calendar', anchor_day: String(member?.anchor_day || ''), status: member?.status || 'active',
     start_date: member?.start_date || '', end_date: member?.end_date || '', notes: member?.notes || '', docs_url: member?.docs_url || '',
+    tally_ledger: member?.tally_ledger || '',
   });
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [first] = useState(() => JSON.stringify(f));
@@ -49,6 +51,19 @@ export default function MemberForm({ member, canWrite }: { member: Member | null
           {f.billing_cycle === 'anniversary' && <label className="f">Day of month <input type="number" min={1} max={31} value={f.anchor_day} onChange={set('anchor_day')} /></label>}
         </div>
         <label className="f">How they appear in the bank statement (one per line, for matching payments) <textarea rows={2} value={f.bank_names} onChange={set('bank_names')} /></label>
+        {ledgers.length > 0 && (() => {
+          const cur = (f.tally_ledger || '').trim();
+          const known = !cur || ledgers.includes(cur);
+          const sug = !cur && f.name.trim() ? suggestLedger(f.name, f.short_name, ledgers) : null;
+          return (
+            <label className="f">Party ledger in Tally
+              <input list="tally-debtors" value={f.tally_ledger} onChange={set('tally_ledger')} placeholder="Start typing the name as in Tally" style={known ? undefined : { borderColor: 'var(--warn)' }} />
+              <datalist id="tally-debtors">{ledgers.map(l => <option key={l} value={l} />)}</datalist>
+              {!known && <span style={{ color: 'var(--warn)' }}>Not among the debtor ledgers in Tally — check the spelling, or create the ledger in Tally first</span>}
+              {sug && <span className="small">Suggested from Tally: <b>{sug.ledger}</b> <button type="button" className="btn sm" onClick={() => setF({ ...f, tally_ledger: sug.ledger })}>Use</button></span>}
+              {!cur && !sug && <span className="small muted">No matching ledger in Tally yet. Dinesh needs to create one before the first invoice is entered there.</span>}
+            </label>);
+        })()}
         <label className="f">KYC &amp; contract folder (Google Drive link) <input value={f.docs_url} onChange={set('docs_url')} placeholder="https://drive.google.com/drive/folders/…" /></label>
         <label className="f">Notes <textarea rows={3} value={f.notes} onChange={set('notes')} /></label>
         {canWrite && <button className="btn primary">{busy ? 'Saving…' : member ? 'Save' : 'Add member'}</button>}

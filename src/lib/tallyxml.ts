@@ -31,9 +31,7 @@ export function ledgersRequest(company: string) {
 
 /** Closing balances, as on `asOn`, of the ledgers under Sundry Debtors (and its sub-groups): what Dues compares. */
 export function balancesRequest(company: string, asOn: string) {
-  const [y, m] = asOn.split('-').map(Number);
-  const fyStart = `${m >= 4 ? y : y - 1}-04-01`;
-  return collection('AOSDebtors', 'Ledger', 'Name,Parent,ClosingBalance', { SVCURRENTCOMPANY: company, SVFROMDATE: ymd(fyStart), SVTODATE: ymd(asOn) },
+  return collection('AOSDebtors', 'Ledger', 'Name,Parent,ClosingBalance', { SVCURRENTCOMPANY: company, SVFROMDATE: ymd(fyStart(asOn)), SVTODATE: ymd(asOn) },
     '<CHILDOF>$$GroupSundryDebtors</CHILDOF><BELONGSTO>Yes</BELONGSTO>');
 }
 
@@ -93,4 +91,63 @@ export function matchCompany(entityName: string, companies: string[]): string | 
   const want = compact(entityName.replace(/^the\s+/i, ''));
   const hits = companies.filter(c => compact(c).includes(want));
   return hits.length === 1 ? hits[0] : null;
+}
+
+/** Sales vouchers (any voucher type under Sales) between two dates, with each ledger line. */
+export function salesRequest(company: string, from: string, to: string) {
+  return `<ENVELOPE><HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST><TYPE>Collection</TYPE><ID>AOSSales</ID></HEADER>` +
+    `<BODY><DESC><STATICVARIABLES><SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT><SVCURRENTCOMPANY>${esc(company)}</SVCURRENTCOMPANY>` +
+    `<SVFROMDATE>${ymd(from)}</SVFROMDATE><SVTODATE>${ymd(to)}</SVTODATE></STATICVARIABLES><TDL><TDLMESSAGE>` +
+    `<COLLECTION NAME="AOSSales" ISMODIFY="No"><TYPE>Voucher</TYPE>` +
+    `<FETCH>GUID,Date,VoucherNumber,VoucherTypeName,PartyLedgerName,IsCancelled,AllLedgerEntries.LedgerName,AllLedgerEntries.Amount</FETCH>` +
+    `<FILTER>AOSIsSales</FILTER></COLLECTION><SYSTEM TYPE="Formulae" NAME="AOSIsSales">$$IsSales:$VoucherTypeName</SYSTEM>` +
+    `</TDLMESSAGE></TDL></DESC></BODY></ENVELOPE>`;
+}
+
+/** The dates a request covers (YYYY-MM-DD), read back from its static variables. */
+export function requestRange(xml: string) {
+  const d = (t: string) => { const m = xml.match(new RegExp(`<${t}>(\\d{4})(\\d{2})(\\d{2})</${t}>`)); return m ? `${m[1]}-${m[2]}-${m[3]}` : null; };
+  return { from: d('SVFROMDATE'), to: d('SVTODATE') };
+}
+
+export const fyStart = (d: string) => { const [y, m] = d.split('-').map(Number); return `${m >= 4 ? y : y - 1}-04-01`; };
+
+// Drop nested <X.LIST> blocks so a voucher's own fields aren't confused with those of its bill or tax lines.
+function withoutLists(s: string) {
+  let prev = '';
+  while (prev !== s) { prev = s; s = s.replace(/<([A-Z0-9.]+\.LIST)\b[^>]*>(?:(?!<\1\b)[\s\S])*?<\/\1>/gi, ''); }
+  return s;
+}
+
+export type TallyVoucher = { guid: string; vtype: string | null; number: string | null; date: string | null; party: string | null; total: number | null; cancelled: boolean };
+
+export function parseVouchers(xml: string): TallyVoucher[] {
+  const err = tallyError(xml);
+  if (err) throw new Error(`Tally: ${err}`);
+  const out: TallyVoucher[] = [];
+  for (const m of xml.matchAll(/<VOUCHER\b([^>]*)>([\s\S]*?)<\/VOUCHER>/gi)) {
+    const attrs = m[1], body = m[2], own = withoutLists(body);
+    const guid = field(own, 'GUID') || (attrs.match(/\bREMOTEID="([^"]*)"/i)?.[1] ?? '');
+    if (!guid) continue;
+    const date = field(own, 'DATE').match(/^(\d{4})(\d{2})(\d{2})$/);
+    const party = field(own, 'PARTYLEDGERNAME') || null;
+    const entries = [...body.matchAll(/<ALLLEDGERENTRIES\.LIST\b[^>]*>([\s\S]*?)<\/ALLLEDGERENTRIES\.LIST>/gi)].map(e => {
+      const o = withoutLists(e[1]);
+      return { ledger: field(o, 'LEDGERNAME'), amount: amount(field(o, 'AMOUNT')) };
+    });
+    const partyLine = entries.find(e => party && e.ledger === party && e.amount !== null);
+    const total = partyLine ? Math.abs(partyLine.amount!) : entries.length ? entries.filter(e => (e.amount || 0) < 0).reduce((t, e) => t - (e.amount || 0), 0) : null;
+    out.push({
+      guid, vtype: field(own, 'VOUCHERTYPENAME') || (attrs.match(/\bVCHTYPE="([^"]*)"/i)?.[1] ?? null), number: field(own, 'VOUCHERNUMBER') || null,
+      date: date ? `${date[1]}-${date[2]}-${date[3]}` : null, party, total: total === null ? null : Math.round(total * 100) / 100,
+      cancelled: /^yes$/i.test(field(own, 'ISCANCELLED')),
+    });
+  }
+  return out;
+}
+
+/** "FTG/343/26-27" → { seq: 343, fy: '26-27' } for the business's prefix; anything else → null. */
+export function invoiceNo(number: string | null, prefix: string) {
+  const m = (number || '').trim().match(new RegExp(`^${prefix.replace(/[^A-Za-z0-9]/g, '')}\\s*[/-]\\s*0*(\\d+)\\s*[/-]\\s*(\\d{2})\\s*-\\s*(\\d{2})$`, 'i'));
+  return m ? { seq: Number(m[1]), fy: `${m[2]}-${m[3]}` } : null;
 }

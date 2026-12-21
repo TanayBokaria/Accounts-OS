@@ -18,7 +18,7 @@
 param([switch]$Test)
 
 $ErrorActionPreference = 'Stop'
-$Version = '1.2.0'
+$Version = '1.2.1'
 $Dir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $Log = Join-Path $Dir 'helper.log'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
@@ -128,7 +128,7 @@ function Invoke-Tally([string]$xml) {
   try { $resp = Invoke-Http "http://localhost:$port" $xml 'text/xml; charset=utf-8' $null $TallyTimeoutMs }
   catch { if ([string]$_ -notmatch 'refused|Unable to connect|No connection could be made') { throw } }   # that window was closed
   # The window answered but the company isn't open there any more (Dinesh moved between one window and two): look again, try once more.
-  if ($null -eq $resp -or ($company -and ($resp -match 'Could not find Company' -or $resp -match '<CMPINFO>[\s\S]*?<COMPANY>0</COMPANY>'))) {
+  if ($null -eq $resp -or ($company -and $resp -match 'Could not find Company')) {
     Find-Tally | Out-Null
     $again = Get-TallyPort $company
     if (-not $again) { throw "The company '$company' is not open in Tally (looked on ports $($Ports -join ', '))" }

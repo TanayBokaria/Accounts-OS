@@ -1,31 +1,32 @@
 import 'server-only';
 import { createHash, randomBytes } from 'crypto';
 import { audit, db, must } from './db';
-import { balancesRequest, companiesRequest, ledgersRequest, matchCompany, parseCompanies, parseLedgers } from './tallyxml';
+import { balancesRequest, companiesRequest, fyStart, invoiceNo, ledgersRequest, matchCompany, parseCompanies, parseLedgers, parseVouchers, requestRange, salesRequest } from './tallyxml';
+import { suggestLedger } from './ledgermatch';
 
 // The Tally helper on Dinesh's PC. It polls POST /api/tally/export?action=poll every minute while the PC is on,
 // runs the jobs it is given against TallyPrime (localhost:9000), and posts Tally's raw answer to ?action=result.
 // All the thinking happens here; the helper only relays. Stage 1: read-only jobs (companies, ledgers + balances).
 
-export const HELPER_VERSION = '1.2.0';   // public/tally-helper/helper.ps1 — helpers from 1.1.0 update themselves to this
+export const HELPER_VERSION = '1.2.1';   // public/tally-helper/helper.ps1 — helpers from 1.1.0 update themselves to this
 // Ledger names change rarely; balances are what Dues compares. Asking Tally for every ledger's balance at once took
 // over 100 s on Dinesh's PC (21 Dec), so names and debtor balances are separate reads.
-const LEDGERS_EVERY_H = 6, BALANCES_EVERY_H = 2, COMPANIES_EVERY_H = 0.25,   // open companies: cheap (0.01 s), so a company Dinesh opens links within 15 min
+const LEDGERS_EVERY_H = 6, BALANCES_EVERY_H = 2, SALES_EVERY_H = 3, COMPANIES_EVERY_H = 0.25,   // open companies: cheap (0.01 s), so a company Dinesh opens links within 15 min
   STALE_MIN = 10, MAX_ATTEMPTS = 3, PER_POLL = 1;   // one read at a time: Tally serves requests one by one and Dinesh's screen waits while it does
 
 export type Agent = {
   id: string; name: string; created_by: string; created_at: string; revoked_at: string | null; last_seen: string | null;
   version: string | null; host: string | null; tally_up: boolean | null; tally_info: string | null; companies: string[] | null; companies_at: string | null;
 };
-type Ent = { id: string; code: string; name: string; tally_company: string | null };
-type Job = { id: string; entity_id: string | null; kind: 'companies' | 'ledgers' | 'balances'; status: string; request: string; attempts: number; agent_id: string | null; created_at: string };
+type Ent = { id: string; code: string; name: string; tally_company: string | null; modules: string[] | null; invoice_prefix: string | null };
+type Job = { id: string; entity_id: string | null; kind: 'companies' | 'ledgers' | 'balances' | 'sales'; status: string; request: string; attempts: number; agent_id: string | null; created_at: string };
 
 const hash = (key: string) => createHash('sha256').update(key).digest('hex');
 const hoursAgo = (h: number) => new Date(Date.now() - h * 3600e3).toISOString();
 export const todayIST = () => new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);
 
 async function entities(): Promise<Ent[]> {
-  return must(await db().from('acc_entities').select('id,code,name,tally_company').order('code'), 'entities') as Ent[];
+  return must(await db().from('acc_entities').select('id,code,name,tally_company,modules,invoice_prefix').order('code'), 'entities') as Ent[];
 }
 
 /** A new key for the helper. Only one helper is active at a time, so older keys stop working. The key is shown once. */
@@ -69,6 +70,7 @@ export async function refreshNow(actor: string) {
   for (const e of ents) {
     if (!open.some(j => j.kind === 'ledgers' && j.entity_id === e.id)) { await enqueue('ledgers', e.id, ledgersRequest(e.tally_company!), actor); n++; }
     if (!open.some(j => j.kind === 'balances' && j.entity_id === e.id)) { await enqueue('balances', e.id, balancesRequest(e.tally_company!, todayIST()), actor); n++; }
+    if (e.modules?.includes('billing') && !open.some(j => j.kind === 'sales' && j.entity_id === e.id)) { await enqueue('sales', e.id, salesRequest(e.tally_company!, fyStart(todayIST()), todayIST()), actor); n++; }
   }
   await audit(actor, 'tally.refresh', null, null, { jobs: n });
   return n;
@@ -135,6 +137,12 @@ export async function poll(agent: Agent, info: { version?: string; host?: string
       if (failed.length) continue;
       if (!last || last[col] < hoursAgo(every)) await enqueue(kind, e.id, kind === 'ledgers' ? ledgersRequest(e.tally_company) : balancesRequest(e.tally_company, todayIST()), 'schedule');
     }
+    // Sales vouchers, for businesses billed from Accounts OS: compared with the invoice register, and keeps numbering in step.
+    if (e.modules?.includes('billing') && !open.some(j => j.kind === 'sales' && j.entity_id === e.id)) {
+      const last = must(await db().from('acc_tally_vouchers').select('synced_at').eq('entity_id', e.id).order('synced_at', { ascending: false }).limit(1).maybeSingle(), 'last sales') as { synced_at: string } | null;
+      const failed = must(await db().from('acc_tally_jobs').select('id').eq('entity_id', e.id).eq('kind', 'sales').eq('status', 'failed').gte('finished_at', hoursAgo(1)).limit(1), 'recent failure') as unknown[];
+      if (!failed.length && (!last || last.synced_at < hoursAgo(SALES_EVERY_H))) await enqueue('sales', e.id, salesRequest(e.tally_company, fyStart(todayIST()), todayIST()), 'schedule');
+    }
   }
 
   // Hand out the oldest queued jobs.
@@ -176,19 +184,32 @@ export async function result(agent: Agent, b: { id?: string; ok?: boolean; respo
     const entityId = job.entity_id!;
     const ledgers = parseLedgers(b.response);
     const at = new Date().toISOString();
+    if (job.kind === 'sales') {
+      const vouchers = parseVouchers(b.response);
+      const { from, to } = requestRange(job.request);
+      for (let i = 0; i < vouchers.length; i += 500)
+        must(await db().from('acc_tally_vouchers').upsert(vouchers.slice(i, i + 500).map(v => ({ entity_id: entityId, guid: v.guid, vtype: v.vtype, number: v.number, vdate: v.date, party: v.party, total: v.total, cancelled: v.cancelled, synced_at: at })), { onConflict: 'entity_id,guid' }), 'sales');
+      // Vouchers deleted in Tally within the dates read leave the list.
+      if (from && to) must(await db().from('acc_tally_vouchers').delete().eq('entity_id', entityId).gte('vdate', from).lte('vdate', to).lt('synced_at', at), 'drop old sales');
+      const moved = await keepNumbersAhead(entityId, vouchers);
+      await audit('tally helper', 'tally.sales', 'entity', entityId, { vouchers: vouchers.length, from, to, numbering: moved });
+      await finish({ status: 'done', result: { vouchers: vouchers.length, numbering: moved } });
+      return { ok: true };
+    }
     if (job.kind === 'balances') {
       // Debtors only. Other ledgers keep no balance; a ledger that left Sundry Debtors loses its old one.
       for (let i = 0; i < ledgers.length; i += 500)
         must(await db().from('acc_tally_ledgers').upsert(ledgers.slice(i, i + 500).map(l => ({ entity_id: entityId, name: l.name, ledger_group: l.group, closing: l.closing ?? 0, closing_at: at })), { onConflict: 'entity_id,name' }), 'balances');
       must(await db().from('acc_tally_ledgers').update({ closing: null, closing_at: null }).eq('entity_id', entityId).lt('closing_at', at), 'clear old balances');
       const owed = Math.round(-ledgers.reduce((t, l) => t + Math.min(0, l.closing || 0), 0));
+      await linkMemberLedgers(entityId, ledgers.map(l => l.name));
       await audit('tally helper', 'tally.balances', 'entity', entityId, { debtors: ledgers.length, owed });
       await finish({ status: 'done', result: { debtors: ledgers.length, owed } });
       return { ok: true };
     }
     // ledgers: names and groups only
     const { count: prev } = await db().from('acc_tally_ledgers').select('name', { count: 'exact', head: true }).eq('entity_id', entityId);
-    if (!ledgers.length) throw new Error(/<CMPINFO>[\s\S]*?<COMPANY>0<\/COMPANY>/.test(b.response) ? 'The company was not open in Tally at that moment' : 'Tally sent no ledgers (is the company open?)');
+    if (!ledgers.length) throw new Error('Tally sent no ledgers (was the company open?)');
     if ((prev || 0) > 20 && ledgers.length < (prev || 0) * 0.5) throw new Error(`Tally sent only ${ledgers.length} ledgers against ${prev} on file; kept the list on file`);
     for (let i = 0; i < ledgers.length; i += 500)
       must(await db().from('acc_tally_ledgers').upsert(ledgers.slice(i, i + 500).map(l => ({ entity_id: entityId, name: l.name, ledger_group: l.group, synced_at: at, source: 'tally' })), { onConflict: 'entity_id,name' }), 'ledgers');
@@ -202,6 +223,77 @@ export async function result(agent: Agent, b: { id?: string; ok?: boolean; respo
     await finish({ status: 'failed', error: (e as Error).message.slice(0, 500), result: { sample: b.response.slice(0, 1500) } });
     return { ok: true };
   }
+}
+
+/** Invoice numbers Dinesh gave in Tally by hand move the Accounts OS counter past them, so a number is never issued twice. */
+async function keepNumbersAhead(entityId: string, vouchers: { number: string | null; cancelled: boolean }[]) {
+  const e = (await entities()).find(x => x.id === entityId)!;
+  const seen = vouchers.map(v => invoiceNo(v.number, e.invoice_prefix || e.code)).filter((x): x is { seq: number; fy: string } => !!x);
+  const moved: { fy: string; from: number; to: number }[] = [];
+  for (const fy of [...new Set(seen.map(x => x.fy))]) {
+    const max = Math.max(...seen.filter(x => x.fy === fy).map(x => x.seq));
+    const row = must(await db().from('acc_number_series').select('next_seq').eq('entity_id', entityId).eq('doc_type', 'invoice').eq('fy', fy).maybeSingle(), 'series') as { next_seq: number } | null;
+    if (!row || row.next_seq > max) continue;   // only series Accounts OS keeps, and only ever forwards
+    const got = must(await db().from('acc_number_series').update({ next_seq: max + 1 }).eq('entity_id', entityId).eq('doc_type', 'invoice').eq('fy', fy).eq('next_seq', row.next_seq).select('next_seq'), 'move counter') as unknown[];
+    if (got.length) { moved.push({ fy, from: row.next_seq, to: max + 1 }); await audit('tally helper', 'numbering.adjust', 'number_series', `${e.code} invoice ${fy}`, { from: row.next_seq, to: max + 1, why: `${e.invoice_prefix || e.code}/${max}/${fy} is in Tally` }); }
+  }
+  return moved;
+}
+
+/** Members without a Tally ledger get one when the live list has exactly their name (spacing and punctuation aside). */
+async function linkMemberLedgers(entityId: string, ledgers: string[]) {
+  const members = must(await db().from('acc_members').select('id,name,short_name').eq('entity_id', entityId).is('tally_ledger', null).neq('status', 'left'), 'members') as { id: string; name: string; short_name: string | null }[];
+  for (const m of members) {
+    const s = suggestLedger(m.name, m.short_name, ledgers);
+    if (!s?.sure) continue;
+    must(await db().from('acc_members').update({ tally_ledger: s.ledger }).eq('id', m.id).is('tally_ledger', null), 'link ledger');
+    await audit('tally helper', 'member.tally_ledger', 'member', m.id, { ledger: s.ledger, auto: true });
+  }
+}
+
+/** Invoices page: the Accounts OS register against the sales vouchers in Tally. */
+export async function salesVsRegister(entityCode = 'FTG') {
+  const e = (await entities()).find(x => x.code === entityCode)!;
+  const vouchers = must(await db().from('acc_tally_vouchers').select('guid,number,vdate,party,total,cancelled,synced_at').eq('entity_id', e.id), 'vouchers') as { guid: string; number: string | null; vdate: string; party: string | null; total: number | null; cancelled: boolean; synced_at: string }[];
+  if (!vouchers.length) return null;
+  const prefix = e.invoice_prefix || e.code;
+  const syncedAt = vouchers.reduce((m, v) => (v.synced_at > m ? v.synced_at : m), '');
+  let inv = must(await db().from('acc_invoices').select('id,number,seq,fy,invoice_date,total,status,member_id, acc_members(name,short_name,tally_ledger)').eq('entity_id', e.id).in('status', ['approved', 'sent', 'cancelled']).not('number', 'is', null), 'register') as unknown as
+    { id: string; number: string; seq: number; fy: string; invoice_date: string; total: number; status: string; acc_members: { name: string; short_name: string | null; tally_ledger: string | null } | null }[];
+  const all = inv;   // cancelled numbers still count as used
+  inv = inv.filter(i => i.status !== 'cancelled');
+  const live = vouchers.filter(v => !v.cancelled);
+  const byNo = new Map<string, typeof live>();
+  const unnumbered: typeof live = [];
+  for (const v of live) { const n = invoiceNo(v.number, prefix); if (!n) { unnumbered.push(v); continue; } const k = `${n.seq}/${n.fy}`; byNo.set(k, [...(byNo.get(k) || []), v]); }
+  const regKeys = new Set(all.map(i => `${i.seq}/${i.fy}`));
+  // The register starts where the import began; older Tally invoices aren't expected in it.
+  const firstSeq = new Map<string, number>();
+  for (const i of all) firstSeq.set(i.fy, Math.min(firstSeq.get(i.fy) ?? Infinity, i.seq));
+  const name = (i: (typeof inv)[number]) => i.acc_members?.short_name || i.acc_members?.name || '';
+  const notInTally = inv.filter(i => !byNo.has(`${i.seq}/${i.fy}`) && i.invoice_date <= todayIST())
+    .map(i => ({ id: i.id, number: i.number, date: i.invoice_date, member: name(i), total: Number(i.total) }));
+  const mismatched = inv.flatMap(i => {
+    const vs = byNo.get(`${i.seq}/${i.fy}`); if (!vs) return [];
+    const v = vs[0], issues: string[] = [];
+    if (vs.length > 1) issues.push(`entered ${vs.length} times in Tally`);
+    if (v.total !== null && Math.abs(Number(v.total) - Number(i.total)) >= 1) issues.push(`₹${Number(v.total).toLocaleString('en-IN')} in Tally`);
+    const led = i.acc_members?.tally_ledger;
+    if (led && v.party && v.party !== led) issues.push(`party "${v.party}" in Tally`);
+    return issues.length ? [{ id: i.id, number: i.number, member: name(i), total: Number(i.total), issues }] : [];
+  });
+  const notInRegister = [...byNo.entries()].filter(([k]) => { const [seq, fy] = k.split('/'); return !regKeys.has(k) && Number(seq) >= (firstSeq.get(fy) ?? Infinity); })
+    .map(([, vs]) => ({ number: vs[0].number!, date: vs[0].vdate, party: vs[0].party, total: vs[0].total === null ? null : Number(vs[0].total) }))
+    .sort((a, b) => a.number.localeCompare(b.number, undefined, { numeric: true }));
+  // Numbers skipped everywhere (neither in Tally nor here), from the start of the register to the highest number seen.
+  const gaps: string[] = [];
+  for (const [fy, start] of firstSeq) {
+    const inTally = vouchers.map(v => invoiceNo(v.number, prefix)).filter(n => n && n.fy === fy).map(n => n!.seq);   // cancelled in Tally still used the number
+    const used = new Set([...all.filter(i => i.fy === fy).map(i => i.seq), ...inTally]);
+    const max = Math.max(...used);
+    for (let n = start; n <= max; n++) if (!used.has(n)) gaps.push(`${prefix}/${n}/${fy}`);
+  }
+  return { syncedAt, tallyCount: live.length, matched: inv.length - notInTally.length, notInTally, notInRegister, mismatched, gaps, unnumbered: unnumbered.length, unnumberedSample: unnumbered.slice(0, 3).map(v => v.number) };
 }
 
 export type TallyStatus = {

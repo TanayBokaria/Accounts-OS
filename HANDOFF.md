@@ -204,4 +204,15 @@ Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS.
     - Between checks it doesn't touch Tally unless there's a job (it used to ping every minute).
     - Tested: 1.1.0 updated itself to 1.2.0; one window, two windows, switching both ways, and a company open nowhere.
     - Second window = second TallyPrime copy on port 9001 (Raja, once).
+- **21 Dec 2026: phase 1, #1 invoices vs Tally and #5 member ledgers (migration 0010, helper 1.2.1).**
+  - **Sales read.** `sales` job: vouchers under Sales from 1 April to today (`$$IsSales` filter, GUID, number, party, ledger lines), every 3 h, for businesses with the `billing` module. Stored in `acc_tally_vouchers`; vouchers deleted in Tally drop out.
+  - **Numbering.** `keepNumbersAhead` moves `acc_number_series` past the highest `PREFIX/n/fy` in Tally, cancelled ones included. It only ever moves forward and only for series Accounts OS keeps (audit `numbering.adjust`). Tally numbers in another format (e.g. plain "45") are never used for this.
+  - **Invoices page, "Accounts OS against Tally".**
+    - Lists: in Tally but not here; different in Tally (amount, party, entered twice); numbers used nowhere (gaps, counting cancelled numbers on both sides); not in Tally yet; count of vouchers without our number.
+    - The register only starts at the import (FTG/306), so older Tally invoices aren't expected in it.
+  - **Members.**
+    - "Party ledger in Tally" field with the live debtor list and a suggestion (`src/lib/ledgermatch.ts`; 35/35 right on the real FTG list).
+    - Ledgers link automatically when the name matches exactly (spacing aside) after each balance read.
+    - "no Tally ledger" pill on the Members page.
+  - **Fix: CMPINFO.** `<CMPINFO><COMPANY>0` appears in *every* Tally answer, not just "company not open". Removed that check (server and helper 1.2.1).
 

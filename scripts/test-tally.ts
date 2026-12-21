@@ -1,5 +1,5 @@
 // Tally XML: requests stay read-only, and answers in the shapes TallyPrime sends parse correctly.
-import { amount, balancesRequest, companiesRequest, esc, ledgersRequest, matchCompany, parseCompanies, parseLedgers, tallyError, unesc } from '../src/lib/tallyxml';
+import { amount, balancesRequest, companiesRequest, esc, invoiceNo, ledgersRequest, parseVouchers, requestRange, salesRequest, matchCompany, parseCompanies, parseLedgers, tallyError, unesc } from '../src/lib/tallyxml';
 
 let fail = 0;
 const eq = (what: string, got: unknown, want: unknown) => {
@@ -60,6 +60,32 @@ eq('no error in a normal answer', tallyError(ledgers), null);
 eq('amount Cr', amount('500.00 Cr'), 500);
 eq('amount garbage', amount('abc'), null);
 eq('esc/unesc round trip', unesc(esc(`A & B "C" <D> 'E'`)), `A & B "C" <D> 'E'`);
+
+// Sales vouchers, in the shape Tally exports them (CMPINFO header, nested bill and GST lines).
+const sales = `<ENVELOPE><HEADER><VERSION>1</VERSION><STATUS>1</STATUS></HEADER><BODY><DESC><CMPINFO><COMPANY>0</COMPANY><VOUCHER>0</VOUCHER></CMPINFO></DESC><DATA>
+<COLLECTION ISCMPDEPTYPE="Yes"><VOUCHER REMOTEID="b2889745-0001" VCHKEY="x" VCHTYPE="Sales" ACTION="Create" OBJVIEW="Invoice Voucher View">
+ <GUID TYPE="String">b2889745-0001</GUID><DATE TYPE="Date">20261221</DATE><VOUCHERTYPENAME TYPE="String">Sales</VOUCHERTYPENAME>
+ <VOUCHERNUMBER TYPE="String">FTG/343/26-27</VOUCHERNUMBER><PARTYLEDGERNAME TYPE="String">VEER MARITIME PRIVATE LIMITED,</PARTYLEDGERNAME><ISCANCELLED TYPE="Logical">No</ISCANCELLED>
+ <ALLLEDGERENTRIES.LIST><LEDGERNAME TYPE="String">VEER MARITIME PRIVATE LIMITED,</LEDGERNAME><AMOUNT TYPE="Amount">-42480.00</AMOUNT>
+   <BILLALLOCATIONS.LIST><NAME TYPE="String">FTG/343/26-27</NAME><AMOUNT TYPE="Amount">-42480.00</AMOUNT></BILLALLOCATIONS.LIST></ALLLEDGERENTRIES.LIST>
+ <ALLLEDGERENTRIES.LIST><LEDGERNAME TYPE="String">Coworking Income</LEDGERNAME><AMOUNT TYPE="Amount">36000.00</AMOUNT></ALLLEDGERENTRIES.LIST>
+ <ALLLEDGERENTRIES.LIST><LEDGERNAME TYPE="String">Output IGST 18%</LEDGERNAME><AMOUNT TYPE="Amount">6480.00</AMOUNT></ALLLEDGERENTRIES.LIST>
+</VOUCHER>
+<VOUCHER REMOTEID="b2889745-0002" VCHTYPE="Sales Coworking"><GUID>b2889745-0002</GUID><DATE>20261218</DATE><VOUCHERNUMBER>FTG/341/26-27</VOUCHERNUMBER>
+ <PARTYLEDGERNAME>SingX Cross Border Solutions Pvt Ltd</PARTYLEDGERNAME><ISCANCELLED>Yes</ISCANCELLED>
+ <ALLLEDGERENTRIES.LIST><LEDGERNAME>SingX Cross Border Solutions Pvt Ltd</LEDGERNAME><AMOUNT>-3540.00</AMOUNT></ALLLEDGERENTRIES.LIST></VOUCHER>
+</COLLECTION></DATA></BODY></ENVELOPE>`;
+const vs = parseVouchers(sales);
+eq('vouchers read (CMPINFO header is normal)', vs.length, 2);
+eq('voucher fields', vs[0], { guid: 'b2889745-0001', vtype: 'Sales', number: 'FTG/343/26-27', date: '2026-12-21', party: 'VEER MARITIME PRIVATE LIMITED,', total: 42480, cancelled: false });
+eq('custom sales type + cancelled', [vs[1].vtype, vs[1].cancelled, vs[1].total], ['Sales Coworking', true, 3540]);
+eq('invoice no FTG/343/26-27', invoiceNo('FTG/343/26-27', 'FTG'), { seq: 343, fy: '26-27' });
+eq('invoice no with spaces/zeros', invoiceNo(' FTG / 007 / 26-27 ', 'FTG'), { seq: 7, fy: '26-27' });
+eq('Tally auto number is not an invoice no', invoiceNo('343', 'FTG'), null);
+eq('other prefix is not ours', invoiceNo('TSB/12/26-27', 'FTG'), null);
+const sr = salesRequest('FIND THE GAP', '2026-04-01', '2026-12-21');
+eq('sales request is an Export, sales only', /<TALLYREQUEST>Export<\/TALLYREQUEST>/.test(sr) && sr.includes('$$IsSales:$VoucherTypeName') && !/Import/i.test(sr), true);
+eq('range read back', requestRange(sr), { from: '2026-04-01', to: '2026-12-21' });
 
 if (fail) { console.log(`\n${fail} failed`); process.exit(1); }
 console.log('\nall Tally XML tests passed');

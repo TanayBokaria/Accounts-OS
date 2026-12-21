@@ -10,8 +10,8 @@ export default async function Members({ searchParams }: { searchParams: Promise<
   const { show } = await searchParams;
   const entity = await getEntity();
   const today = todayIST();
-  const members = must(await db().from('acc_members').select('id,name,short_name,gstin,state_code,status,deducts_tds,emails_to,end_date,docs_url, acc_billing_items(rate,qty,effective_from,effective_to)').eq('entity_id', entity.id).order('created_at'), 'members') as unknown as
-    { id: string; name: string; short_name: string | null; gstin: string | null; state_code: string; status: string; deducts_tds: boolean; emails_to: string[]; end_date: string | null; docs_url: string | null; acc_billing_items: { rate: number; qty: number; effective_from: string; effective_to: string | null }[] }[];
+  const members = must(await db().from('acc_members').select('id,name,short_name,gstin,state_code,status,deducts_tds,emails_to,end_date,docs_url,tally_ledger, acc_billing_items(rate,qty,effective_from,effective_to)').eq('entity_id', entity.id).order('created_at'), 'members') as unknown as
+    { id: string; name: string; short_name: string | null; gstin: string | null; state_code: string; status: string; deducts_tds: boolean; emails_to: string[]; end_date: string | null; docs_url: string | null; tally_ledger: string | null; acc_billing_items: { rate: number; qty: number; effective_from: string; effective_to: string | null }[] }[];
   const list = members.filter(m => show === 'all' || m.status !== 'left');
   const monthly = (m: (typeof members)[number]) => m.acc_billing_items.filter(i => i.effective_from <= today && (!i.effective_to || i.effective_to >= today)).reduce((s, i) => s + Number(i.rate) * Number(i.qty), 0);
   return (
@@ -25,7 +25,7 @@ export default async function Members({ searchParams }: { searchParams: Promise<
         <thead><tr><th>Member</th><th>GSTIN</th><th>Tax</th><th className="n">Monthly (before GST)</th><th>Email</th><th>Docs</th><th>Status</th></tr></thead>
         <tbody>{list.map(m => (
           <tr key={m.id}>
-            <td className="mem"><a href={`/members/${m.id}`}><b>{m.short_name || m.name}</b></a>{m.short_name && <div className="small muted">{m.name}</div>}</td>
+            <td className="mem"><a href={`/members/${m.id}`}><b>{m.short_name || m.name}</b></a>{m.short_name && <div className="small muted">{m.name}</div>}{!m.tally_ledger && m.status !== 'left' && <div><span className="pill part">no Tally ledger</span></div>}</td>
             <td className="mono small gst">{m.gstin || 'URP'}</td>
             <td className="small tx">{m.state_code === entity.state_code ? 'CGST+SGST' : 'IGST'}{m.deducts_tds ? ' · TDS' : ''}</td>
             <td className="n mon">{inr(monthly(m))}</td>

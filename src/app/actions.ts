@@ -80,7 +80,7 @@ export async function oneOffAction(memberId: string, date: string, lines: Line[]
 export type MemberInput = {
   id?: string; name: string; short_name: string; address: string; gstin: string; state_code: string; emails_to: string; emails_cc: string;
   contact: string; deducts_tds: boolean; bank_names: string; billing_cycle: 'calendar' | 'anniversary'; anchor_day: string;
-  status: 'active' | 'paused' | 'left'; start_date: string; end_date: string; notes: string; docs_url: string;
+  status: 'active' | 'paused' | 'left'; start_date: string; end_date: string; notes: string; docs_url: string; tally_ledger?: string;
 };
 
 export async function saveMemberAction(m: MemberInput): Promise<Result> {
@@ -104,6 +104,7 @@ export async function saveMemberAction(m: MemberInput): Promise<Result> {
       bank_names: m.bank_names.split('\n').map(s => s.trim()).filter(Boolean), billing_cycle: m.billing_cycle,
       anchor_day: m.billing_cycle === 'anniversary' ? Number(m.anchor_day) || null : null, status: m.status,
       start_date: m.start_date || null, end_date: m.end_date || null, notes: m.notes.trim() || null, docs_url: m.docs_url.trim() || null, updated_at: new Date().toISOString(),
+      ...(m.tally_ledger !== undefined ? { tally_ledger: m.tally_ledger.trim() || null } : {}),
     };
     if (m.id) {
       const before = must(await db().from('acc_members').select('*').eq('id', m.id).single(), 'member');

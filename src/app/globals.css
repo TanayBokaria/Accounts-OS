@@ -226,3 +226,10 @@ header.top .who a.tallyst { color: #cfd6e4; text-decoration: none; border: 1px s
   table.t.tvd td.aos { grid-area: aos; text-align: left; } table.t.tvd td.aos::before { content: 'Here '; color: var(--muted); font-size: 12px; }
   table.t.tvd td.tal { grid-area: tal; } table.t.tvd td.tal::before { content: 'Tally '; color: var(--muted); font-size: 12px; }
 }
+
+/* Invoices: Accounts OS against Tally */
+details.tallycheck summary { cursor: pointer; }
+details.tallycheck h3 { font-size: 14px; margin: 14px 0 4px; }
+details.tallycheck ul { margin: 4px 0; padding-left: 18px; line-height: 1.7; }
+details.tallycheck ul.cols { columns: 2; column-gap: 28px; }
+@media (max-width: 760px) { details.tallycheck ul.cols { columns: 1; } }

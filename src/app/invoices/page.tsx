@@ -2,6 +2,7 @@ import { requireUser } from '@/lib/auth';
 import { db, must } from '@/lib/db';
 import { getEntity, Invoice, paymentState } from '@/lib/invoices';
 import { dmy, inr } from '@/lib/money';
+import { salesVsRegister } from '@/lib/tallyagent';
 
 export const dynamic = 'force-dynamic';
 
@@ -17,11 +18,13 @@ export default async function Invoices({ searchParams }: { searchParams: Promise
   if (sp.q) q = q.or(`number.ilike.%${sp.q.replace(/[%,()]/g, '')}%,bill_to->>name.ilike.%${sp.q.replace(/[%,()]/g, '')}%`);
   const rows = (must(await q, 'invoices') as Invoice[]).map(r => ({ ...r, total: Number(r.total), taxable: Number(r.taxable), paid_amount: Number(r.paid_amount) }));
   const live = rows.filter(r => r.status === 'sent');
+  const tally = await salesVsRegister('FTG').catch(() => null);
 
   return (
     <>
       <div className="row"><h1>Invoice register</h1><div className="spacer" /><a className="btn" href="/invoices/new">+ One-off invoice</a></div>
       <p className="sub">Every invoice ever made here — nothing is overwritten. Cancelled ones stay, struck through.</p>
+      {tally && <TallyCheck t={tally} />}
       <form className="card row">
         <input name="q" defaultValue={sp.q} placeholder="Number or member" />
         <select name="status" defaultValue={sp.status || ''}><option value="">Any status</option><option>draft</option><option>approved</option><option>sent</option><option>cancelled</option></select>
@@ -46,5 +49,38 @@ export default async function Invoices({ searchParams }: { searchParams: Promise
         })}</tbody>
       </table>
     </>
+  );
+}
+
+const when = (iso: string) => new Date(iso).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' });
+
+/** The register against the sales vouchers read from Tally on Dinesh's PC. */
+function TallyCheck({ t }: { t: NonNullable<Awaited<ReturnType<typeof salesVsRegister>>> }) {
+  const problems = t.notInRegister.length + t.mismatched.length + t.gaps.length;
+  return (
+    <details className="card tallycheck" open={problems > 0}>
+      <summary><b>Accounts OS against Tally</b> <span className="small muted">· {t.matched} invoices in both · {t.notInTally.length} not in Tally yet{problems ? ` · ${problems} to look at` : ''} · Tally read {when(t.syncedAt)}</span></summary>
+      {t.notInRegister.length > 0 && <>
+        <h3>In Tally but not here ({t.notInRegister.length})</h3>
+        <p className="small muted">Invoices made in Tally by hand. The next number here has already been moved past them; add them here (one-off invoice) so the register is complete.</p>
+        <ul className="small">{t.notInRegister.map(v => <li key={v.number}><span className="mono">{v.number}</span> · {v.date ? dmy(v.date) : ''} · {v.party} {v.total !== null && <>· ₹{inr(v.total)}</>}</li>)}</ul>
+      </>}
+      {t.mismatched.length > 0 && <>
+        <h3>Different in Tally ({t.mismatched.length})</h3>
+        <ul className="small">{t.mismatched.map(m => <li key={m.id}><a className="mono" href={`/invoices/${m.id}`}>{m.number}</a> · {m.member} · ₹{inr(m.total)} here — {m.issues.join('; ')}</li>)}</ul>
+      </>}
+      {t.gaps.length > 0 && <>
+        <h3>Numbers not used anywhere ({t.gaps.length})</h3>
+        <p className="small muted">Neither here nor in Tally. GSTR-1 lists the numbers issued, so each gap needs an explanation (cancelled, or never issued).</p>
+        <p className="small" style={{ fontFamily: "ui-monospace, Menlo, monospace", wordBreak: "break-word" }}>{t.gaps.join(' · ')}</p>
+      </>}
+      {t.notInTally.length > 0 && <>
+        <h3>Not in Tally yet ({t.notInTally.length})</h3>
+        <p className="small muted">Sent from here; Dinesh still has to enter them in Tally.</p>
+        <ul className="small cols">{t.notInTally.map(i => <li key={i.id}><a className="mono" href={`/invoices/${i.id}`}>{i.number}</a> · {i.member} · ₹{inr(i.total)}</li>)}</ul>
+      </>}
+      {t.unnumbered > 0 && <p className="small muted">{t.unnumbered} sales vouchers in Tally don&apos;t carry an FTG/…/26-27 number (e.g. {t.unnumberedSample.join(', ')}), so they can&apos;t be matched by number.</p>}
+      {problems === 0 && t.notInTally.length === 0 && <p className="small" style={{ color: 'var(--ok)' }}>Every invoice here is in Tally, with the same amount and party.</p>}
+    </details>
   );
 }
