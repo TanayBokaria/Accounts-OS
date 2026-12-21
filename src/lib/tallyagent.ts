@@ -10,7 +10,8 @@ import { balancesRequest, companiesRequest, ledgersRequest, matchCompany, parseC
 export const HELPER_VERSION = '1.1.0';   // public/tally-helper/helper.ps1 — helpers from 1.1.0 update themselves to this
 // Ledger names change rarely; balances are what Dues compares. Asking Tally for every ledger's balance at once took
 // over 100 s on Dinesh's PC (21 Dec), so names and debtor balances are separate reads.
-const LEDGERS_EVERY_H = 6, BALANCES_EVERY_H = 2, COMPANIES_EVERY_H = 6, STALE_MIN = 10, MAX_ATTEMPTS = 3, PER_POLL = 1;   // one read at a time: Tally serves requests one by one and Dinesh's screen waits while it does
+const LEDGERS_EVERY_H = 6, BALANCES_EVERY_H = 2, COMPANIES_EVERY_H = 0.25,   // open companies: cheap (0.01 s), so a company Dinesh opens links within 15 min
+  STALE_MIN = 10, MAX_ATTEMPTS = 3, PER_POLL = 1;   // one read at a time: Tally serves requests one by one and Dinesh's screen waits while it does
 
 export type Agent = {
   id: string; name: string; created_by: string; created_at: string; revoked_at: string | null; last_seen: string | null;

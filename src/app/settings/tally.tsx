@@ -61,7 +61,7 @@ export default function TallyCard({ s, isAdmin, canWrite }: { s: TallyStatus; is
       {a && canWrite && (
         <div className="row" style={{ marginTop: 10 }}>
           <button className="btn" disabled={busy} onClick={() => run(tallyRefreshAction)}>{busy ? 'Asking…' : 'Refresh from Tally now'}</button>
-          <span className="small muted">Otherwise balances every 2 hours and names every 6 hours while the PC is on.</span>
+          <span className="small muted">Otherwise open companies every 15 minutes, balances every 2 hours and names every 6 hours while the PC is on.</span>
         </div>
       )}
       {msg && <p className="small" style={{ color: msg.ok ? 'var(--ok)' : 'var(--bad)' }}>{msg.text}</p>}
