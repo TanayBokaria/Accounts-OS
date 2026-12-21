@@ -10,7 +10,7 @@ import { balancesRequest, companiesRequest, ledgersRequest, matchCompany, parseC
 export const HELPER_VERSION = '1.1.0';   // public/tally-helper/helper.ps1 — helpers from 1.1.0 update themselves to this
 // Ledger names change rarely; balances are what Dues compares. Asking Tally for every ledger's balance at once took
 // over 100 s on Dinesh's PC (21 Dec), so names and debtor balances are separate reads.
-const LEDGERS_EVERY_H = 6, BALANCES_EVERY_H = 2, COMPANIES_EVERY_H = 6, STALE_MIN = 10, MAX_ATTEMPTS = 3, PER_POLL = 3;
+const LEDGERS_EVERY_H = 6, BALANCES_EVERY_H = 2, COMPANIES_EVERY_H = 6, STALE_MIN = 10, MAX_ATTEMPTS = 3, PER_POLL = 1;   // one read at a time: Tally serves requests one by one and Dinesh's screen waits while it does
 
 export type Agent = {
   id: string; name: string; created_by: string; created_at: string; revoked_at: string | null; last_seen: string | null;
@@ -172,7 +172,7 @@ export async function result(agent: Agent, b: { id?: string; ok?: boolean; respo
     }
     // ledgers: names and groups only
     const { count: prev } = await db().from('acc_tally_ledgers').select('name', { count: 'exact', head: true }).eq('entity_id', entityId);
-    if (!ledgers.length) throw new Error('Tally sent no ledgers (is the company open?)');
+    if (!ledgers.length) throw new Error(/<CMPINFO>[\s\S]*?<COMPANY>0<\/COMPANY>/.test(b.response) ? 'The company was not open in Tally at that moment' : 'Tally sent no ledgers (is the company open?)');
     if ((prev || 0) > 20 && ledgers.length < (prev || 0) * 0.5) throw new Error(`Tally sent only ${ledgers.length} ledgers against ${prev} on file; kept the list on file`);
     for (let i = 0; i < ledgers.length; i += 500)
       must(await db().from('acc_tally_ledgers').upsert(ledgers.slice(i, i + 500).map(l => ({ entity_id: entityId, name: l.name, ledger_group: l.group, synced_at: at, source: 'tally' })), { onConflict: 'entity_id,name' }), 'ledgers');

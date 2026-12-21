@@ -192,4 +192,5 @@ Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS.
     - `result` also updates `last_seen`; Settings shows "reading from Tally…" while a job runs.
     - Tested with pwsh 7: a 1.0.9 copy updated itself to 1.1.0; a 105 s read finished; abandoned jobs were re-queued on start.
   - **Helper 1.0.0 (installed today) can't update itself.** Run the install line once more on Dinesh's PC to get 1.1.0. After that, updates are automatic.
+  - 21 Dec, 14:15: Tally stopped answering after an old-style full read (all ledgers with balances) was sent at 08:39 UTC. Tally serves one request at a time, so it froze while working through it, and Dinesh's screen probably froze too. Fixes: the server hands out one job per poll; a "company not open" answer (CMPINFO COMPANY 0) gets a clear message. Heavy all-ledger balance reads are never queued now.
 
