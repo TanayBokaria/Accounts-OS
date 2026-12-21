@@ -11,7 +11,7 @@ const when = (iso: string | null) => {
   if (m < 60) return `${m} min ago`;
   return new Date(iso).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' });
 };
-const WHAT: Record<string, string> = { companies: 'Open companies', ledgers: 'Ledgers and balances' };
+const WHAT: Record<string, string> = { companies: 'Open companies', ledgers: 'Ledger names', balances: 'Debtor balances' };
 
 /** Settings → Tally: the helper on Dinesh's PC, which company is which business, and the latest reads. */
 export default function TallyCard({ s, isAdmin, canWrite }: { s: TallyStatus; isAdmin: boolean; canWrite: boolean }) {
@@ -32,8 +32,8 @@ export default function TallyCard({ s, isAdmin, canWrite }: { s: TallyStatus; is
       {a && (
         <div className="tally-stat">
           <div><span className={`dot ${s.online ? (a.tally_up ? 'on' : 'warn') : 'off'}`} aria-hidden />
-            <b>{!a.last_seen ? 'Waiting for the helper to check in' : s.online ? (a.tally_up ? 'Connected' : 'Helper running, but Tally is not open') : 'Offline'}</b>
-            <span className="small muted"> · last seen {when(a.last_seen)}{a.host ? ` on ${a.host}` : ''}{a.version ? ` · helper ${a.version}` : ''}</span></div>
+            <b>{!a.last_seen ? 'Waiting for the helper to check in' : s.busy ? 'Connected · reading from Tally…' : s.online ? (a.tally_up ? 'Connected' : 'Helper running, but Tally is not open') : 'Offline'}</b>
+            <span className="small muted"> · last seen {when(a.last_seen)}{a.host ? ` on ${a.host}` : ''}{a.version ? ` · helper ${a.version}` : ''}{a.version && a.version !== s.latest ? ` (updates itself to ${s.latest} from 1.1.0 on; 1.0.0 needs the install line run once more)` : ''}</span></div>
           {!s.online && a.last_seen && <div className="small muted">Normal outside office hours. Requests wait and run when Dinesh&apos;s PC is next on.</div>}
           {companies.length > 0 && <div className="small">Open in Tally: {companies.join(' · ')} <span className="muted">({when(a.companies_at)})</span></div>}
         </div>
@@ -41,7 +41,7 @@ export default function TallyCard({ s, isAdmin, canWrite }: { s: TallyStatus; is
 
       {a && (
         <table className="t cards tally" style={{ marginTop: 12 }}>
-          <thead><tr><th>Business</th><th>Tally company</th><th className="n">Ledgers</th><th>From Tally</th></tr></thead>
+          <thead><tr><th>Business</th><th>Tally company</th><th className="n">Ledgers</th><th>Names read</th><th>Balances read</th></tr></thead>
           <tbody>{s.entities.map(e => (
             <tr key={e.id}>
               <td className="biz">{e.name}</td>
@@ -52,6 +52,7 @@ export default function TallyCard({ s, isAdmin, canWrite }: { s: TallyStatus; is
                 </select>) : (e.tally_company || <span className="muted">not linked</span>)}</td>
               <td className="n cnt">{e.ledgers || '—'}</td>
               <td className="at small">{e.synced_at ? when(e.synced_at) : <span className="muted">not yet (list from Excel)</span>}</td>
+              <td className="bal small">{e.closing_at ? when(e.closing_at) : <span className="muted">not yet</span>}</td>
             </tr>))}
           </tbody>
         </table>
@@ -60,7 +61,7 @@ export default function TallyCard({ s, isAdmin, canWrite }: { s: TallyStatus; is
       {a && canWrite && (
         <div className="row" style={{ marginTop: 10 }}>
           <button className="btn" disabled={busy} onClick={() => run(tallyRefreshAction)}>{busy ? 'Asking…' : 'Refresh from Tally now'}</button>
-          <span className="small muted">Otherwise every 3 hours while the PC is on.</span>
+          <span className="small muted">Otherwise balances every 2 hours and names every 6 hours while the PC is on.</span>
         </div>
       )}
       {msg && <p className="small" style={{ color: msg.ok ? 'var(--ok)' : 'var(--bad)' }}>{msg.text}</p>}
@@ -74,7 +75,7 @@ export default function TallyCard({ s, isAdmin, canWrite }: { s: TallyStatus; is
                 <td className="small when">{when(j.created_at)}</td>
                 <td className="small">{j.entity ? `${j.entity} · ` : ''}{WHAT[j.kind] || j.kind}</td>
                 <td><span className={`pill ${j.status === 'done' ? 'paid' : j.status === 'failed' ? 'unpaid' : 'draft'}`}>{j.status === 'queued' ? 'waiting for PC' : j.status}</span></td>
-                <td className="small">{j.error || (j.result && 'count' in j.result ? `${j.result.count} ledgers` : j.result && 'companies' in j.result ? `${(j.result.companies as string[]).length} open` : '')}</td>
+                <td className="small">{j.error || (j.result && 'count' in j.result ? `${j.result.count} ledgers` : j.result && 'debtors' in j.result ? `${j.result.debtors} debtors` : j.result && 'companies' in j.result ? `${(j.result.companies as string[]).length} open` : '')}{j.ms ? <span className="muted"> · {Math.round(j.ms / 100) / 10} s</span> : null}</td>
               </tr>))}
             </tbody>
           </table>

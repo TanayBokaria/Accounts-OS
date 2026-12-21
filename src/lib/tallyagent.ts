@@ -1,21 +1,23 @@
 import 'server-only';
 import { createHash, randomBytes } from 'crypto';
 import { audit, db, must } from './db';
-import { companiesRequest, ledgersRequest, matchCompany, parseCompanies, parseLedgers } from './tallyxml';
+import { balancesRequest, companiesRequest, ledgersRequest, matchCompany, parseCompanies, parseLedgers } from './tallyxml';
 
 // The Tally helper on Dinesh's PC. It polls POST /api/tally/export?action=poll every minute while the PC is on,
 // runs the jobs it is given against TallyPrime (localhost:9000), and posts Tally's raw answer to ?action=result.
 // All the thinking happens here; the helper only relays. Stage 1: read-only jobs (companies, ledgers + balances).
 
-export const HELPER_VERSION = '1.0.0';
-const LEDGERS_EVERY_H = 3, COMPANIES_EVERY_H = 6, STALE_MIN = 10, MAX_ATTEMPTS = 3, PER_POLL = 3;
+export const HELPER_VERSION = '1.1.0';   // public/tally-helper/helper.ps1 — helpers from 1.1.0 update themselves to this
+// Ledger names change rarely; balances are what Dues compares. Asking Tally for every ledger's balance at once took
+// over 100 s on Dinesh's PC (21 Dec), so names and debtor balances are separate reads.
+const LEDGERS_EVERY_H = 6, BALANCES_EVERY_H = 2, COMPANIES_EVERY_H = 6, STALE_MIN = 10, MAX_ATTEMPTS = 3, PER_POLL = 3;
 
 export type Agent = {
   id: string; name: string; created_by: string; created_at: string; revoked_at: string | null; last_seen: string | null;
   version: string | null; host: string | null; tally_up: boolean | null; tally_info: string | null; companies: string[] | null; companies_at: string | null;
 };
 type Ent = { id: string; code: string; name: string; tally_company: string | null };
-type Job = { id: string; entity_id: string | null; kind: 'companies' | 'ledgers'; status: string; request: string; attempts: number; agent_id: string | null; created_at: string };
+type Job = { id: string; entity_id: string | null; kind: 'companies' | 'ledgers' | 'balances'; status: string; request: string; attempts: number; agent_id: string | null; created_at: string };
 
 const hash = (key: string) => createHash('sha256').update(key).digest('hex');
 const hoursAgo = (h: number) => new Date(Date.now() - h * 3600e3).toISOString();
@@ -63,7 +65,10 @@ export async function refreshNow(actor: string) {
   const ents = (await entities()).filter(e => e.tally_company);
   let n = 0;
   if (!open.some(j => j.kind === 'companies')) { await enqueue('companies', null, companiesRequest(), actor); n++; }
-  for (const e of ents) if (!open.some(j => j.kind === 'ledgers' && j.entity_id === e.id)) { await enqueue('ledgers', e.id, ledgersRequest(e.tally_company!, todayIST()), actor); n++; }
+  for (const e of ents) {
+    if (!open.some(j => j.kind === 'ledgers' && j.entity_id === e.id)) { await enqueue('ledgers', e.id, ledgersRequest(e.tally_company!), actor); n++; }
+    if (!open.some(j => j.kind === 'balances' && j.entity_id === e.id)) { await enqueue('balances', e.id, balancesRequest(e.tally_company!, todayIST()), actor); n++; }
+  }
   await audit(actor, 'tally.refresh', null, null, { jobs: n });
   return n;
 }
@@ -74,10 +79,16 @@ export async function setTallyCompany(code: string, company: string | null, acto
 }
 
 /** The helper checking in. Records how it and Tally are, plans due work, hands out up to three jobs. */
-export async function poll(agent: Agent, info: { version?: string; host?: string; tallyUp?: boolean; tallyInfo?: string }) {
+export async function poll(agent: Agent, info: { version?: string; host?: string; tallyUp?: boolean; tallyInfo?: string; started?: boolean }) {
   const now = new Date().toISOString();
   const tallyUp = info.tallyUp === true;
   must(await db().from('acc_tally_agents').update({ last_seen: now, version: String(info.version || '').slice(0, 20) || null, host: String(info.host || '').slice(0, 80) || null, tally_up: tallyUp, tally_info: String(info.tallyInfo || '').slice(0, 200) || null }).eq('id', agent.id), 'check in');
+
+  // A helper that has just started can't still be working on anything: whatever it had is lost (PC switched off,
+  // helper updated), so hand it out again now rather than waiting for the 10-minute timeout.
+  if (info.started) must(await db().from('acc_tally_jobs').update({ status: 'queued' }).eq('agent_id', agent.id).eq('status', 'running').lt('attempts', MAX_ATTEMPTS), 'requeue on start');
+  // Helpers from 1.1.0 update themselves: send the update first, and no jobs, since it restarts straight away.
+  if (newer(HELPER_VERSION, info.version) && !newer('1.1.0', info.version)) return { jobs: [], next: 1, update: { version: HELPER_VERSION } };
 
   // Jobs handed out but never answered (PC switched off mid-job): try again, up to three times.
   let open = await openJobs();
@@ -94,9 +105,14 @@ export async function poll(agent: Agent, info: { version?: string; host?: string
     await enqueue('companies', null, companiesRequest(), 'schedule');
   for (const e of await entities()) {
     if (!e.tally_company || (agent.companies && !agent.companies.includes(e.tally_company))) continue;
-    if (open.some(j => j.kind === 'ledgers' && j.entity_id === e.id)) continue;
-    const last = must(await db().from('acc_tally_ledgers').select('synced_at').eq('entity_id', e.id).not('synced_at', 'is', null).order('synced_at', { ascending: false }).limit(1).maybeSingle(), 'last sync') as { synced_at: string } | null;
-    if (!last || last.synced_at < hoursAgo(LEDGERS_EVERY_H)) await enqueue('ledgers', e.id, ledgersRequest(e.tally_company, todayIST()), 'schedule');
+    for (const [kind, col, every] of [['ledgers', 'synced_at', LEDGERS_EVERY_H], ['balances', 'closing_at', BALANCES_EVERY_H]] as const) {
+      if (open.some(j => j.kind === kind && j.entity_id === e.id)) continue;
+      const last = must(await db().from('acc_tally_ledgers').select(col).eq('entity_id', e.id).not(col, 'is', null).order(col, { ascending: false }).limit(1).maybeSingle(), 'last read') as Record<string, string> | null;
+      // A failed read waits an hour before it is tried again, so a read that Tally can't finish doesn't repeat all day.
+      const failed = must(await db().from('acc_tally_jobs').select('id').eq('entity_id', e.id).eq('kind', kind).eq('status', 'failed').gte('finished_at', hoursAgo(1)).limit(1), 'recent failure') as unknown[];
+      if (failed.length) continue;
+      if (!last || last[col] < hoursAgo(every)) await enqueue(kind, e.id, kind === 'ledgers' ? ledgersRequest(e.tally_company) : balancesRequest(e.tally_company, todayIST()), 'schedule');
+    }
   }
 
   // Hand out the oldest queued jobs.
@@ -106,14 +122,22 @@ export async function poll(agent: Agent, info: { version?: string; host?: string
     const got = must(await db().from('acc_tally_jobs').update({ status: 'running', picked_at: now, agent_id: agent.id, attempts: j.attempts + 1 }).eq('id', j.id).eq('status', 'queued').select('id'), 'pick') as { id: string }[];
     if (got.length) jobs.push({ id: j.id, request: j.request });
   }
-  return { jobs, next: jobs.length ? 5 : 60 };
+  return { jobs, next: jobs.length ? 5 : 60, ...(newer(HELPER_VERSION, info.version) ? { update: { version: HELPER_VERSION } } : {}) };
 }
+
+const newer = (a: string, b?: string) => {
+  const p = (v?: string) => String(v || '0').split('.').map(n => Number(n) || 0);
+  const x = p(a), y = p(b);
+  for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0);
+  return false;
+};
 
 /** Tally's answer to one job. */
 export async function result(agent: Agent, b: { id?: string; ok?: boolean; response?: string; error?: string; ms?: number }) {
   if (!b.id) throw new Error('id is required');
   const job = must(await db().from('acc_tally_jobs').select('id,entity_id,kind,status,request,attempts,agent_id,created_at').eq('id', b.id).maybeSingle(), 'job') as Job | null;
   if (!job || job.agent_id !== agent.id) throw new Error('Unknown job');
+  must(await db().from('acc_tally_agents').update({ last_seen: new Date().toISOString() }).eq('id', agent.id), 'seen');
   if (job.status !== 'running') return { ok: true, note: `already ${job.status}` };
   const finish = async (patch: Record<string, unknown>) =>
     must(await db().from('acc_tally_jobs').update({ finished_at: new Date().toISOString(), ms: Number(b.ms) || null, ...patch }).eq('id', job.id), 'finish');
@@ -133,15 +157,25 @@ export async function result(agent: Agent, b: { id?: string; ok?: boolean; respo
       await finish({ status: 'done', result: { companies, linked } });
       return { ok: true };
     }
-    // ledgers
-    const ledgers = parseLedgers(b.response);
     const entityId = job.entity_id!;
+    const ledgers = parseLedgers(b.response);
+    const at = new Date().toISOString();
+    if (job.kind === 'balances') {
+      // Debtors only. Other ledgers keep no balance; a ledger that left Sundry Debtors loses its old one.
+      for (let i = 0; i < ledgers.length; i += 500)
+        must(await db().from('acc_tally_ledgers').upsert(ledgers.slice(i, i + 500).map(l => ({ entity_id: entityId, name: l.name, ledger_group: l.group, closing: l.closing ?? 0, closing_at: at })), { onConflict: 'entity_id,name' }), 'balances');
+      must(await db().from('acc_tally_ledgers').update({ closing: null, closing_at: null }).eq('entity_id', entityId).lt('closing_at', at), 'clear old balances');
+      const owed = Math.round(-ledgers.reduce((t, l) => t + Math.min(0, l.closing || 0), 0));
+      await audit('tally helper', 'tally.balances', 'entity', entityId, { debtors: ledgers.length, owed });
+      await finish({ status: 'done', result: { debtors: ledgers.length, owed } });
+      return { ok: true };
+    }
+    // ledgers: names and groups only
     const { count: prev } = await db().from('acc_tally_ledgers').select('name', { count: 'exact', head: true }).eq('entity_id', entityId);
     if (!ledgers.length) throw new Error('Tally sent no ledgers (is the company open?)');
     if ((prev || 0) > 20 && ledgers.length < (prev || 0) * 0.5) throw new Error(`Tally sent only ${ledgers.length} ledgers against ${prev} on file; kept the list on file`);
-    const at = new Date().toISOString();
     for (let i = 0; i < ledgers.length; i += 500)
-      must(await db().from('acc_tally_ledgers').upsert(ledgers.slice(i, i + 500).map(l => ({ entity_id: entityId, name: l.name, ledger_group: l.group, closing: l.closing, synced_at: at, source: 'tally' })), { onConflict: 'entity_id,name' }), 'ledgers');
+      must(await db().from('acc_tally_ledgers').upsert(ledgers.slice(i, i + 500).map(l => ({ entity_id: entityId, name: l.name, ledger_group: l.group, synced_at: at, source: 'tally' })), { onConflict: 'entity_id,name' }), 'ledgers');
     // Ledgers deleted or renamed in Tally leave the list.
     must(await db().from('acc_tally_ledgers').delete().eq('entity_id', entityId).or(`synced_at.is.null,synced_at.lt."${at}"`), 'drop old ledgers');
     const debtors = ledgers.filter(l => /sundry debtors/i.test(l.group || '')).length;
@@ -155,9 +189,9 @@ export async function result(agent: Agent, b: { id?: string; ok?: boolean; respo
 }
 
 export type TallyStatus = {
-  agent: Agent | null; online: boolean;
-  entities: (Ent & { ledgers: number; synced_at: string | null })[];
-  jobs: { id: string; kind: string; status: string; entity: string | null; created_at: string; finished_at: string | null; error: string | null; result: Record<string, unknown> | null; requested_by: string }[];
+  agent: Agent | null; online: boolean; busy: boolean; latest: string;
+  entities: (Ent & { ledgers: number; synced_at: string | null; closing_at: string | null })[];
+  jobs: { id: string; kind: string; status: string; entity: string | null; created_at: string; finished_at: string | null; ms: number | null; error: string | null; result: Record<string, unknown> | null; requested_by: string }[];
 };
 
 export const isOnline = (a: Pick<Agent, 'last_seen'> | null) => !!a?.last_seen && Date.now() - new Date(a.last_seen).getTime() < 3 * 60e3;
@@ -169,18 +203,20 @@ export async function tallyStatus(): Promise<TallyStatus> {
   for (const e of ents) {
     const { count } = await db().from('acc_tally_ledgers').select('name', { count: 'exact', head: true }).eq('entity_id', e.id);
     const last = must(await db().from('acc_tally_ledgers').select('synced_at').eq('entity_id', e.id).not('synced_at', 'is', null).order('synced_at', { ascending: false }).limit(1).maybeSingle(), 'sync') as { synced_at: string } | null;
-    out.push({ ...e, ledgers: count || 0, synced_at: last?.synced_at || null });
+    const bal = must(await db().from('acc_tally_ledgers').select('closing_at').eq('entity_id', e.id).not('closing_at', 'is', null).order('closing_at', { ascending: false }).limit(1).maybeSingle(), 'balances') as { closing_at: string } | null;
+    out.push({ ...e, ledgers: count || 0, synced_at: last?.synced_at || null, closing_at: bal?.closing_at || null });
   }
-  const jobs = must(await db().from('acc_tally_jobs').select('id,kind,status,entity_id,created_at,finished_at,error,result,requested_by').order('created_at', { ascending: false }).limit(10), 'jobs') as (TallyStatus['jobs'][number] & { entity_id: string | null })[];
-  return { agent, online: isOnline(agent), entities: out, jobs: jobs.map(j => ({ ...j, entity: ents.find(e => e.id === j.entity_id)?.code || null })) };
+  const running = must(await db().from('acc_tally_jobs').select('id').eq('status', 'running').gte('picked_at', new Date(Date.now() - STALE_MIN * 60e3).toISOString()).limit(1), 'running') as unknown[];
+  const jobs = must(await db().from('acc_tally_jobs').select('id,kind,status,entity_id,created_at,finished_at,ms,error,result,requested_by').order('created_at', { ascending: false }).limit(10), 'jobs') as (TallyStatus['jobs'][number] & { entity_id: string | null })[];
+  return { agent, online: isOnline(agent) || running.length > 0, busy: running.length > 0, latest: HELPER_VERSION, entities: out, jobs: jobs.map(j => ({ ...j, entity: ents.find(e => e.id === j.entity_id)?.code || null })) };
 }
 
 /** Dues page: what each member owes by Accounts OS against their ledger balance in Tally. */
 export async function duesVsTally(entityCode = 'FTG') {
   const e = (await entities()).find(x => x.code === entityCode)!;
-  const ledgers = must(await db().from('acc_tally_ledgers').select('name,closing,synced_at').eq('entity_id', e.id).not('synced_at', 'is', null), 'ledgers') as { name: string; closing: number | null; synced_at: string }[];
+  const ledgers = must(await db().from('acc_tally_ledgers').select('name,closing,closing_at').eq('entity_id', e.id).not('closing_at', 'is', null), 'balances') as { name: string; closing: number | null; closing_at: string }[];
   if (!ledgers.length) return null;
-  const syncedAt = ledgers.reduce((m, l) => (l.synced_at > m ? l.synced_at : m), '');
+  const syncedAt = ledgers.reduce((m, l) => (l.closing_at > m ? l.closing_at : m), '');
   const byName = new Map(ledgers.map(l => [l.name, l.closing === null ? null : Number(l.closing)]));
   const members = must(await db().from('acc_members').select('id,name,short_name,tally_ledger,status').eq('entity_id', e.id), 'members') as { id: string; name: string; short_name: string | null; tally_ledger: string | null; status: string }[];
   const inv = must(await db().from('acc_invoices').select('member_id,total,paid_amount').eq('entity_id', e.id).eq('status', 'sent'), 'invoices') as { member_id: string; total: number; paid_amount: number }[];

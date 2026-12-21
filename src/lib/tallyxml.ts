@@ -13,22 +13,28 @@ export function unesc(s: string) {
 
 const ymd = (d: string) => d.replace(/-/g, '');
 
-function collection(id: string, type: string, fetch: string, vars: Record<string, string>) {
+function collection(id: string, type: string, fetch: string, vars: Record<string, string>, extra = '') {
   const sv = Object.entries({ SVEXPORTFORMAT: '$$SysName:XML', ...vars }).map(([k, v]) => `<${k}>${k === 'SVEXPORTFORMAT' ? v : esc(v)}</${k}>`).join('');
   return `<ENVELOPE><HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST><TYPE>Collection</TYPE><ID>${id}</ID></HEADER>` +
     `<BODY><DESC><STATICVARIABLES>${sv}</STATICVARIABLES><TDL><TDLMESSAGE>` +
-    `<COLLECTION NAME="${id}" ISMODIFY="No"><TYPE>${type}</TYPE><FETCH>${fetch}</FETCH></COLLECTION>` +
+    `<COLLECTION NAME="${id}" ISMODIFY="No"><TYPE>${type}</TYPE>${extra}<FETCH>${fetch}</FETCH></COLLECTION>` +
     `</TDLMESSAGE></TDL></DESC></BODY></ENVELOPE>`;
 }
 
 /** Companies currently open in Tally. */
 export const companiesRequest = () => collection('AOSCompanies', 'Company', 'Name', {});
 
-/** Every ledger of one company with its group and closing balance as on `asOn` (financial year from 1 April). */
-export function ledgersRequest(company: string, asOn: string) {
+/** Every ledger of one company with its group: names only, no balances (balances make Tally work through every voucher). */
+export function ledgersRequest(company: string) {
+  return collection('AOSLedgers', 'Ledger', 'Name,Parent', { SVCURRENTCOMPANY: company });
+}
+
+/** Closing balances, as on `asOn`, of the ledgers under Sundry Debtors (and its sub-groups): what Dues compares. */
+export function balancesRequest(company: string, asOn: string) {
   const [y, m] = asOn.split('-').map(Number);
   const fyStart = `${m >= 4 ? y : y - 1}-04-01`;
-  return collection('AOSLedgers', 'Ledger', 'Name,Parent,ClosingBalance', { SVCURRENTCOMPANY: company, SVFROMDATE: ymd(fyStart), SVTODATE: ymd(asOn) });
+  return collection('AOSDebtors', 'Ledger', 'Name,Parent,ClosingBalance', { SVCURRENTCOMPANY: company, SVFROMDATE: ymd(fyStart), SVTODATE: ymd(asOn) },
+    '<CHILDOF>$$GroupSundryDebtors</CHILDOF><BELONGSTO>Yes</BELONGSTO>');
 }
 
 /** Tally answers errors inside the XML rather than with an HTTP status. */

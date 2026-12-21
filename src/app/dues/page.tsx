@@ -82,7 +82,7 @@ function TallyCompare({ data }: { data: Awaited<ReturnType<typeof duesVsTally>> 
           </tbody>
         </table>)}
       {off.length > 0 && same.length > 0 && <p className="small muted">{same.length} more members with dues agree with Tally.</p>}
-      {missing.length > 0 && <p className="small muted">Not compared ({missing.length}): {missing.map(r => `${r.name}${r.ledger ? ` (no ledger "${r.ledger}" in Tally)` : ' (no Tally ledger set)'}`).join(' · ')}</p>}
+      {missing.length > 0 && <p className="small muted">Not compared ({missing.length}): {missing.map(r => `${r.name}${r.ledger ? ` (no debtor ledger "${r.ledger}" in Tally)` : ' (no Tally ledger set)'}`).join(' · ')}</p>}
     </>
   );
 }

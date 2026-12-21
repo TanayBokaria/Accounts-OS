@@ -214,9 +214,10 @@ header.top .who a.tallyst { color: #cfd6e4; text-decoration: none; border: 1px s
   table.t.users td { word-break: break-word; }
   /* Tally: settings tables and the Dues comparison */
   table.t.jobs td { word-break: break-word; }
-  table.t.tally tr { grid-template-areas: "biz cnt" "co co" "at at"; }
+  table.t.tally tr { grid-template-areas: "biz cnt" "co co" "at at" "bal bal"; }
   table.t.tally td.biz { grid-area: biz; font-weight: 600; } table.t.tally td.cnt { grid-area: cnt; } table.t.tally td.cnt::after { content: ' ledgers'; color: var(--muted); font-size: 12px; font-weight: 400; }
-  table.t.tally td.co { grid-area: co; } table.t.tally td.at { grid-area: at; color: var(--muted); } table.t.tally td.at::before { content: 'From Tally: '; }
+  table.t.tally td.co { grid-area: co; } table.t.tally td.at { grid-area: at; color: var(--muted); } table.t.tally td.at::before { content: 'Names read: '; }
+  table.t.tally td.bal { grid-area: bal; color: var(--muted); } table.t.tally td.bal::before { content: 'Balances read: '; }
   table.t.tally select { width: 100%; }
   table.t.tvd { max-width: none !important; }
   table.t.tvd tr { grid-template-areas: "cli dif" "led led" "aos tal"; }

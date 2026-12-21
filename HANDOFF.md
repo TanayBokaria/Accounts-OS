@@ -180,3 +180,16 @@ Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS.
     - Then link any members whose `tally_ledger` isn't set (shown under "Not compared" on Dues).
     - Stage 2 is posting bank vouchers, after the backup check.
   - Install changed to one line, as on the Tuk Tuk purchase tool: `iex (irm https://accounts-os-kappa.vercel.app/tally-helper/install.ps1)`. `/tally-helper/` is public and served as text/plain (next.config headers). The installer downloads helper.ps1 itself when it isn't next to it.
+  - **First real run (21 Dec, Dinesh's PC "AZLINA").**
+    - Companies were read in 0.4 s and FTG linked itself. TSB wasn't open in Tally at the time.
+    - Reading all 1,978 FTG ledgers *with balances* timed out at 100 s (the WebClient limit in helper 1.0.0).
+  - **Fix (migration 0009, helper 1.1.0):**
+    - Split into `ledgers` (names and groups only, every 6 h) and `balances` (Sundry Debtors with closing balances via `CHILDOF $$GroupSundryDebtors`, every 2 h, stored with `closing_at`). Dues compares on `closing_at`.
+    - A failed read waits an hour before being retried automatically. Refresh always queues.
+    - Helper 1.1.0 uses HttpWebRequest with an 8-minute Tally timeout.
+    - It **updates itself**: poll answers `{update:{version}}`; the helper downloads `/tally-helper/helper.ps1`, checks that it parses and has the version, swaps it in (keeping helper.old.ps1) and restarts hidden.
+    - On its first poll after starting, a helper sends `started`, and its unfinished jobs are re-queued at once.
+    - `result` also updates `last_seen`; Settings shows "reading from Tally…" while a job runs.
+    - Tested with pwsh 7: a 1.0.9 copy updated itself to 1.1.0; a 105 s read finished; abandoned jobs were re-queued on start.
+  - **Helper 1.0.0 (installed today) can't update itself.** Run the install line once more on Dinesh's PC to get 1.1.0. After that, updates are automatic.
+

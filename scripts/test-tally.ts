@@ -1,5 +1,5 @@
 // Tally XML: requests stay read-only, and answers in the shapes TallyPrime sends parse correctly.
-import { amount, companiesRequest, esc, ledgersRequest, matchCompany, parseCompanies, parseLedgers, tallyError, unesc } from '../src/lib/tallyxml';
+import { amount, balancesRequest, companiesRequest, esc, ledgersRequest, matchCompany, parseCompanies, parseLedgers, tallyError, unesc } from '../src/lib/tallyxml';
 
 let fail = 0;
 const eq = (what: string, got: unknown, want: unknown) => {
@@ -8,11 +8,15 @@ const eq = (what: string, got: unknown, want: unknown) => {
 };
 
 // Requests
-const lr = ledgersRequest('Find The Gap & Co', '2026-12-21');
+const lr = ledgersRequest('Find The Gap & Co');
 eq('ledger request is an Export', /<TALLYREQUEST>Export<\/TALLYREQUEST>/.test(lr) && !/Import/i.test(lr), true);
 eq('company name escaped', lr.includes('<SVCURRENTCOMPANY>Find The Gap &amp; Co</SVCURRENTCOMPANY>'), true);
-eq('FY from 1 April', lr.includes('<SVFROMDATE>20260401</SVFROMDATE><SVTODATE>20261221</SVTODATE>'), true);
-eq('Jan date → FY started previous April', ledgersRequest('X', '2027-01-05').includes('<SVFROMDATE>20260401</SVFROMDATE>'), true);
+eq('ledger names: no balances asked', !/ClosingBalance/i.test(lr), true);
+const br = balancesRequest('Find The Gap & Co', '2026-12-21');
+eq('balances: FY from 1 April', br.includes('<SVFROMDATE>20260401</SVFROMDATE><SVTODATE>20261221</SVTODATE>'), true);
+eq('balances: debtors only, with sub-groups', br.includes('<CHILDOF>$$GroupSundryDebtors</CHILDOF><BELONGSTO>Yes</BELONGSTO>'), true);
+eq('balances: Export only', /<TALLYREQUEST>Export<\/TALLYREQUEST>/.test(br) && !/Import/i.test(br), true);
+eq('Jan date → FY started previous April', balancesRequest('X', '2027-01-05').includes('<SVFROMDATE>20260401</SVFROMDATE>'), true);
 eq('export format kept literal', lr.includes('<SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT>'), true);
 eq('companies request is an Export', /<TALLYREQUEST>Export<\/TALLYREQUEST>/.test(companiesRequest()), true);
 

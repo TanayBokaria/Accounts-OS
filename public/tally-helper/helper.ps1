@@ -6,11 +6,14 @@
 #
 #   helper.ps1          run (started at sign-in by the shortcut in the Startup folder)
 #   helper.ps1 -Test    one pass with messages on screen, to check the setup
+#
+# From 1.1.0 it updates itself: when Accounts OS says a newer helper is out, it downloads it from
+# Accounts OS, checks it, swaps it in and restarts. Nobody needs to touch the PC for an update.
 
 param([switch]$Test)
 
 $ErrorActionPreference = 'Stop'
-$Version = '1.0.0'
+$Version = '1.1.0'
 $Dir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $Log = Join-Path $Dir 'helper.log'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
@@ -29,15 +32,46 @@ $Url = ([string]$Config.url).TrimEnd('/')
 $Key = [string]$Config.key
 $TallyUrl = if ($Config.tally) { [string]$Config.tally } else { 'http://localhost:9000' }
 
-function New-Client {
-  $wc = New-Object System.Net.WebClient
-  $wc.Encoding = [System.Text.Encoding]::UTF8
-  return $wc
+$TallyTimeoutMs = 8 * 60 * 1000   # big reads (thousands of ledgers on a server copy of the data) can take minutes
+$AosTimeoutMs = 60 * 1000
+$script:Restart = $false
+$script:Polled = [bool]$Test   # a -Test pass must not take back jobs the running copy is working on
+
+# POST (or GET with no body) with a real timeout; WebClient stops at 100 seconds.
+function Invoke-Http([string]$url, [string]$body, [string]$contentType, [hashtable]$headers, [int]$timeoutMs) {
+  $req = [System.Net.HttpWebRequest]::Create($url)
+  $req.Timeout = $timeoutMs
+  $req.ReadWriteTimeout = $timeoutMs
+  if ($headers) { foreach ($k in $headers.Keys) { $req.Headers.Add($k, $headers[$k]) } }
+  if (-not [string]::IsNullOrEmpty($body)) {   # PowerShell turns $null into '' for [string] parameters
+    $req.Method = 'POST'
+    $req.ContentType = $contentType
+    $bytes = [System.Text.Encoding]::UTF8.GetBytes($body)
+    $req.ContentLength = $bytes.Length
+    $s = $req.GetRequestStream(); $s.Write($bytes, 0, $bytes.Length); $s.Close()
+  } else { $req.Method = 'GET' }
+  try { $resp = $req.GetResponse() }
+  catch {
+    $ex = $_.Exception; if ($ex.InnerException) { $ex = $ex.InnerException }
+    if ($ex.Response) {
+      $rd = New-Object System.IO.StreamReader($ex.Response.GetResponseStream(), [System.Text.Encoding]::UTF8)
+      $t = $rd.ReadToEnd(); $rd.Close()
+      $t = ($t -replace '<[^>]+>', ' ' -replace '\s+', ' ').Trim()
+      if ($t.Length -gt 300) { $t = $t.Substring(0, 300) }
+      throw ('HTTP {0}: {1}' -f [int]$ex.Response.StatusCode, $t)
+    }
+    throw $ex.Message
+  }
+  $enc = [System.Text.Encoding]::UTF8
+  if ($resp.ContentType -match 'utf-16') { $enc = [System.Text.Encoding]::Unicode }
+  $rd = New-Object System.IO.StreamReader($resp.GetResponseStream(), $enc)
+  $text = $rd.ReadToEnd(); $rd.Close(); $resp.Close()
+  return $text
 }
 
 function Test-Tally {
-  try { $r = (New-Client).DownloadString($TallyUrl); return @{ up = $true; info = $r.Trim() } }
-  catch { return @{ up = $false; info = $_.Exception.Message } }
+  try { $r = Invoke-Http $TallyUrl $null $null $null 15000; return @{ up = $true; info = $r.Trim() } }
+  catch { return @{ up = $false; info = [string]$_ } }
 }
 
 function Test-ReadOnly([string]$xml) {
@@ -46,32 +80,46 @@ function Test-ReadOnly([string]$xml) {
 
 function Invoke-Tally([string]$xml) {
   if (-not (Test-ReadOnly $xml)) { throw 'Refused by the helper: this version only reads from Tally' }
-  $wc = New-Client
-  $wc.Headers.Add('Content-Type', 'text/xml; charset=utf-8')
-  return $wc.UploadString($TallyUrl, 'POST', $xml)
+  return Invoke-Http $TallyUrl $xml 'text/xml; charset=utf-8' $null $TallyTimeoutMs
 }
 
 function Invoke-AOS([string]$action, $body) {
-  $wc = New-Client
-  $wc.Headers.Add('Content-Type', 'application/json; charset=utf-8')
-  $wc.Headers.Add('x-agent-token', $Key)
   $json = $body | ConvertTo-Json -Depth 5 -Compress
-  $text = $wc.UploadString("$Url/api/tally/export?action=$action", 'POST', $json)
+  $text = Invoke-Http "$Url/api/tally/export?action=$action" $json 'application/json; charset=utf-8' @{ 'x-agent-token' = $Key } $AosTimeoutMs
   return $text | ConvertFrom-Json
+}
+
+# Download the newer helper from Accounts OS, check it, swap it in. The old copy is kept as helper.old.ps1.
+function Update-Helper([string]$want) {
+  $new = Join-Path $Dir 'helper.new.ps1'
+  $code = Invoke-Http "$Url/tally-helper/helper.ps1" $null $null $null $AosTimeoutMs
+  $errs = $null
+  [System.Management.Automation.Language.Parser]::ParseInput($code, [ref]$null, [ref]$errs) | Out-Null
+  if ($errs.Count) { throw "the new helper has errors ($($errs[0].Message))" }
+  if ($code -notmatch ('\$Version = ''' + [regex]::Escape($want) + '''')) { throw "the download is not version $want" }
+  [System.IO.File]::WriteAllText($new, $code, (New-Object System.Text.UTF8Encoding($false)))
+  Copy-Item (Join-Path $Dir 'helper.ps1') (Join-Path $Dir 'helper.old.ps1') -Force
+  Move-Item $new (Join-Path $Dir 'helper.ps1') -Force
+  Write-Log "Updated helper $Version -> $want"
+  $script:Restart = $true
 }
 
 function Invoke-Pass {
   $wait = 60
   $t = Test-Tally
   if ($Test) { Write-Log ('Tally on {0}: {1}' -f $TallyUrl, $(if ($t.up) { 'answering - ' + $t.info } else { 'NOT answering - ' + $t.info })) }
-  $r = Invoke-AOS 'poll' @{ version = $Version; host = $env:COMPUTERNAME; tallyUp = $t.up; tallyInfo = $t.info }
+  $r = Invoke-AOS 'poll' @{ version = $Version; host = $env:COMPUTERNAME; tallyUp = $t.up; tallyInfo = $t.info; started = (-not $script:Polled) }
+  $script:Polled = $true
   if ($Test) { Write-Log ('Accounts OS: key accepted. {0}' -f $(if ($r.note) { $r.note } else { 'Jobs waiting: ' + @($r.jobs).Count })) }
   if ($r.next) { $wait = [int]$r.next }
+  if ($r.update -and $r.update.version -and $r.update.version -ne $Version) {
+    try { Update-Helper ([string]$r.update.version); return 1 } catch { Write-Log ('Update to ' + $r.update.version + ' failed: ' + $_) }
+  }
   foreach ($job in @($r.jobs)) {
     if (-not $job) { continue }
     $sw = [Diagnostics.Stopwatch]::StartNew()
     try { $res = @{ id = $job.id; ok = $true; response = (Invoke-Tally ([string]$job.request)); ms = $sw.ElapsedMilliseconds } }
-    catch { $res = @{ id = $job.id; ok = $false; error = $_.Exception.Message; ms = $sw.ElapsedMilliseconds } }
+    catch { $res = @{ id = $job.id; ok = $false; error = [string]$_; ms = $sw.ElapsedMilliseconds } }
     Invoke-AOS 'result' $res | Out-Null
     Write-Log ('Job {0}: {1} ({2} ms)' -f $job.id, $(if ($res.ok) { 'answered, ' + $res.response.Length + ' characters' } else { 'failed - ' + $res.error }), $res.ms)
   }
@@ -79,7 +127,7 @@ function Invoke-Pass {
 }
 
 if ($Test) {
-  try { Invoke-Pass | Out-Null; Write-Log 'Test finished.' } catch { Write-Log ('Test FAILED: ' + $_.Exception.Message); exit 1 }
+  try { Invoke-Pass | Out-Null; if ($script:Restart) { Write-Log 'Helper updated; the running copy picks it up when it restarts.' }; Write-Log 'Test finished.' } catch { Write-Log ('Test FAILED: ' + $_); exit 1 }
   exit 0
 }
 
@@ -89,6 +137,22 @@ if (-not $mutex.WaitOne(0)) { exit 0 }
 Write-Log "Helper $Version started on $env:COMPUTERNAME"
 while ($true) {
   try { $wait = Invoke-Pass }
-  catch { Write-Log ('Problem: ' + $_.Exception.Message); $wait = 120 }
+  catch { Write-Log ('Problem: ' + $_); $wait = 120 }
+  if ($script:Restart) {
+    # Hand over to the new copy: free the single-copy lock first, then start it hidden and stop this one.
+    # If it can't be started, carry on with this copy; the new file is used at the next sign-in.
+    $ps = (Get-Process -Id $PID).Path   # the same powershell.exe this copy runs in
+    $argv = @('-NoProfile', '-WindowStyle', 'Hidden', '-ExecutionPolicy', 'Bypass', '-File', ('"' + (Join-Path $Dir 'helper.ps1') + '"'))
+    $mutex.ReleaseMutex()
+    try {
+      if ($IsLinux) { Start-Process $ps -ArgumentList $argv } else { Start-Process $ps -ArgumentList $argv -WindowStyle Hidden }
+      Write-Log 'Restarted with the new helper.'
+      exit 0
+    } catch {
+      Write-Log ('Could not start the new helper (' + $_ + '); carrying on with this one until the next sign-in.')
+      $null = $mutex.WaitOne(0)
+      $script:Restart = $false
+    }
+  }
   Start-Sleep -Seconds $wait
 }
