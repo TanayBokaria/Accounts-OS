@@ -150,3 +150,8 @@ Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS.
     - A "Payer names learned from the sheet" list with Forget / Use again sits at the bottom of Dues.
   - **First run.** 33 names were learned from Nov–Dec, all checked; most duplicate Name Map rows. DOT 6 was also added to the Name Map by hand (row 71).
 
+- **21 Dec 2026 — numbering out of step; copy lists fixed (data only, no code).**
+  - Dinesh is still invoicing by hand. He sent FTG/341 (SingX, internet ₹3,540, 18 Dec) and FTG/343 (Veer Maritime ₹42,480, 21 Dec) from ftgaccounts@ while the tool's counter was still at 340. Both imported into the register from his sent mail (`invoice.import`), the duplicate Veer draft removed (`invoice.skip`), and `acc_number_series` moved to 344 (`numbering.adjust`).
+  - **FTG/340 and FTG/342 are not in ftgaccounts@ sent mail.** Ask Dinesh what they were.
+  - Copy lists now match what Dinesh sends: Veer (+Deepak, Kalpesh, Prashant Jerome; `accounts@veermaritime.com` kept on Tanay's instruction even though Dinesh left it out), Adonmo (+4), AE Talentbridge (+hr@), Zedcon (+abul.hassan@).
+  - Next: a daily check of ftgaccounts@ sent mail for `FTG/nnn/26-27` attachments that aren't in the register; it should import them, move the counter, and warn before anyone approves.
