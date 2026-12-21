@@ -13,6 +13,16 @@ export type Resolved = BankTxn & { useLedger: string | null; source: 'manual' | 
 
 export const compact = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]/g, '');
 
+/**
+ * A rule's text matches when it appears in the narration, ignoring case, spaces and punctuation.
+ * "A + B" means both parts must appear — e.g. "SIVA KUMAR PK + SALARY ADV" → that person's Salary Advance ledger,
+ * while "SIVA KUMAR PK + SALARY" → his Salary Payable. Longer rules are tried first, so the more specific one wins.
+ */
+export function ruleMatches(matchText: string, compactNarration: string) {
+  const parts = matchText.split(' + ').map(compact).filter(Boolean);
+  return parts.length > 0 && parts.every(p => compactNarration.includes(p));
+}
+
 /** Voucher number: the UTR/RRN; if a line has none, date + line number (e.g. 20261205-03). */
 export const voucherNo = (t: Pick<BankTxn, 'utr' | 'txn_date' | 'line_no'>) => t.utr || `${t.txn_date.replace(/-/g, '')}-${String(t.line_no).padStart(2, '0')}`;
 
@@ -35,12 +45,12 @@ export function resolve(txns: BankTxn[], rules: Rule[], sheet: SheetRow[], membe
   const sorted = [...rules].sort((a, b) => b.match_text.length - a.match_text.length); // most specific first
   return txns.map(t => {
     const dir = t.deposit > 0 ? 'in' : 'out';
-    let useLedger: string | null = null, source: Resolved['source'] = null, why: string | null = null;
+    let useLedger: string | null = null, source: Resolved['source'] = null, why: string | null = null, ruleType: string | null = null;
     if (t.ledger) { useLedger = t.ledger; source = 'manual'; }
     if (!useLedger) {
       const c = compact(t.description);
-      const r = sorted.find(r => (r.direction === 'any' || r.direction === dir) && compact(r.match_text) && c.includes(compact(r.match_text)));
-      if (r) { useLedger = r.ledger; source = 'rule'; why = `rule: "${r.match_text}"`; }
+      const r = sorted.find(r => (r.direction === 'any' || r.direction === dir) && ruleMatches(r.match_text, c));
+      if (r) { useLedger = r.ledger; source = 'rule'; why = `rule: "${r.match_text}"`; ruleType = r.voucher_type; }
     }
     if (!useLedger && dir === 'in') {
       const i = sheet.findIndex((s, k) => !used.has(k) && s.date === t.txn_date && Math.abs(s.amount - t.deposit) < 0.01);
@@ -51,7 +61,7 @@ export function resolve(txns: BankTxn[], rules: Rule[], sheet: SheetRow[], membe
         else { const m = memberLedger(name); useLedger = snap(m || name); source = m ? 'member' : 'sheet'; why = `bank sheet: ${name}`; }
       }
     }
-    const vtype = t.voucher_type || (dir === 'in' ? types.in : types.out);  // each Tally company names these its own way
+    const vtype = t.voucher_type || ruleType || (dir === 'in' ? types.in : types.out);  // each Tally company names these its own way
     const warn = useLedger && known.size && !known.has(useLedger) ? 'Not in the Tally ledger list — check spelling or create it in Tally first' : null;
     return { ...t, useLedger, source, why, vtype, voucherNo: voucherNo(t), warn };
   });

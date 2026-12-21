@@ -1,5 +1,6 @@
 // Tally XML: requests stay read-only, and answers in the shapes TallyPrime sends parse correctly.
 import { amount, balancesRequest, bankVouchersRequest, parseBankEntries, companiesRequest, esc, invoiceNo, ledgersRequest, parseVouchers, requestRange, salesRequest, matchCompany, parseCompanies, parseLedgers, tallyError, unesc } from '../src/lib/tallyxml';
+import { resolve, ruleMatches, compact } from '../src/lib/tally';
 
 let fail = 0;
 const eq = (what: string, got: unknown, want: unknown) => {
@@ -106,6 +107,24 @@ eq('bank: receipt is money in, with the other side', [be[0].amountIn, be[0].amou
 eq('bank: payment is money out', [be[1].amountIn, be[1].amountOut, be[1].ledgers[0].ledger], [0, 74265, 'GST Payable']);
 const bq = bankVouchersRequest('The Stubborn Baker', 'YES Bank', '2026-10-01', '2026-12-21');
 eq('bank request: Export only, bank-type vouchers', /<TALLYREQUEST>Export<\/TALLYREQUEST>/.test(bq) && bq.includes('$$IsReceipt:$VoucherTypeName') && !/Import/i.test(bq), true);
+
+// Rules: "A + B" needs both parts; the longer (more specific) rule wins; a rule's voucher type is used.
+{
+
+  const n = compact('IMPS/NA/XXXX7539/RRN:1/2/STATE BANK OF INDIA/SIVA KUMAR PK/Oct26 Salary Adv');
+  eq('AND rule matches', ruleMatches('SIVA KUMAR PK + SALARY + ADV', n), true);
+  eq('AND rule needs every part', ruleMatches('SIVA KUMAR PK + BONUS', n), false);
+  const rules = [
+    { id: '1', match_text: 'SIVA KUMAR PK + SALARY', direction: 'out' as const, ledger: 'Salary Payable - Shiva Kumar', voucher_type: null },
+    { id: '2', match_text: 'SIVA KUMAR PK + SALARY + ADV', direction: 'out' as const, ledger: 'Salary Advance - Shiva Kumar', voucher_type: null },
+    { id: '3', match_text: 'CHQ PAID + SELF', direction: 'out' as const, ledger: 'Cash', voucher_type: 'Contra' },
+  ];
+  const line = (d: string) => ({ id: d, txn_date: '2026-12-01', line_no: 1, description: d, utr: null, counterparty: null, deposit: 0, withdrawal: 100, balance: 0, ledger: null, voucher_type: null, exported_at: null, exported_by: null, exported_ledger: null });
+  const [a, b, c] = resolve([line('IMPS/NA/X/SIVA KUMAR PK/Oct26 Salary Adv'), line('IMPS/NA/X/SIVA KUMAR PK/Nov26 Salary'), line('CHQ PAID- SELF-ANNANAGAR')], rules, [], () => null, new Set(), { in: 'Receipt', out: 'Payment' });
+  eq('advance wins over salary', a.useLedger, 'Salary Advance - Shiva Kumar');
+  eq('salary', b.useLedger, 'Salary Payable - Shiva Kumar');
+  eq('rule voucher type used', [c.useLedger, c.vtype], ['Cash', 'Contra']);
+}
 
 if (fail) { console.log(`\n${fail} failed`); process.exit(1); }
 console.log('\nall Tally XML tests passed');

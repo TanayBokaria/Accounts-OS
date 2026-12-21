@@ -61,7 +61,7 @@ function Row({ l, canWrite, types }: { l: L; canWrite: boolean; types: Types }) 
             <div className="row small" style={{ marginTop: 4 }}>
               <select value={vtype} onChange={e => setVtype(e.target.value)}>{[...new Set([types.in, types.out, 'Contra', 'Journal', vtype])].map(v => <option key={v}>{v}</option>)}</select>
               <label className="row"><input type="checkbox" checked={remember} onChange={e => setRemember(e.target.checked)} /> remember for lines containing</label>
-              {remember && <input value={key} onChange={e => setKey(e.target.value)} style={{ width: 150 }} />}
+              {remember && <input value={key} onChange={e => setKey(e.target.value)} style={{ width: 150 }} title='Words in the bank line. Join with " + " when all must appear, e.g. "PRADEEP + SALARY + ADV"' />}
             </div>
             <div className="row" style={{ marginTop: 4 }}>
               <button className="btn sm primary" disabled={busy || !ledger.trim()} onClick={save}>{busy ? 'Saving…' : 'Save'}</button>
