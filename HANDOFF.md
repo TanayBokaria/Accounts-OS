@@ -33,7 +33,7 @@ Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS.
 | Statements 30 Nov – 10 Dec backfilled into `acc_bank_txns`, all days add up | ✅ 11 Dec |
 | Works on phones and tablets (Menu button below 1100px, tables become cards on phones, fixed Approve/Send bar, home-screen icon) | ✅ 18 Dec |
 | **Tally helper, stage 1 (read only)**: PowerShell helper on Dinesh's PC polls `/api/tally/export?action=poll` and reads open companies plus ledgers and closing balances from TallyPrime (localhost:9000). Settings → Tally card; "Accounts OS against Tally" on Dues; Tally dot in the header. Migration 0008 applied. See `docs/tally-helper.md` | ✅ built 21 Dec; waiting for Raja to install it on Dinesh's PC (Tally Edit Log 7.0 Gold, data on server, port 9000 checked; PC on 10–6 Mon–Sat) |
-| **The Stubborn Baker (TSB)**: second business (migration 0006), own nav section, Bank → Tally at `/tsb/bank` | ✅ built 11 Dec; waiting for which inbox TSB's YES Bank statements reach, and TSB's Tally ledger list |
+| **The Stubborn Baker (TSB)**: second business (migration 0006), own nav section, Bank → Tally at `/tsb/bank` | ✅ live 21 Dec: account 000563700001813 set; statements auto-forwarded from tanvi.bokaria@gmail.com to tanay@findthegap.in, opened by n8n with TSB's password and sent to Accounts OS only (never Dinesh's FTG sheet); 88 ledger rules (86 learned from Tally); 1–20 Dec backfilled. First forwarded statement not yet seen arriving |
 
 ## Open questions
 - "INVOICE" vs "TAX INVOICE" title: check with the CA. It's `acc_entities.invoice_title`.
@@ -251,4 +251,14 @@ Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS.
   - New Tally read `bank`: Receipt, Payment, Contra and Journal vouchers that touch the business's `tally_bank_ledger`, with narration and the other ledgers. Stored in `acc_tally_bank_entries` as amount_in/out.
   - Scheduled every 6 h (last 60 days) for businesses with the `bank` module.
   - Uses: learning Dinesh's ledgers from history, and telling which statement lines are already in Tally.
-
+- **21 Dec 2026: TSB setup, part 2.**
+  - n8n `LjP2DsxkXJ5XJi5v` (published): if the FTG password fails, "Retry With TSB Password" → "Extract Statement Text (TSB)". New "FTG Account?" If node: only account …1108 (or a statement with no account number) goes to the sheet path; anything else goes to "Other Account Result" (no sheet writes, email subject "…sent to Accounts OS only"). "Send to Accounts OS" runs for both; Accounts OS picks the business by account number. Tested with a TSB and an FTG test PDF (executions 15644, 15645).
+  - `acc_entities.bank_account` for TSB = 000563700001813.
+  - First Tally `bank` reads never finished: the helper's result POST failed (likely Vercel's ~4.5 MB request cap, since the read covered every receipt/payment/journal) and jobs stayed "running". Fixed (5d9931c):
+    - `bankVouchersRequest(company, bankLedger, from, to)` filters in TDL to vouchers with a line on the bank ledger (`$$FilterCount:AllLedgerEntries:AOSBankLine > 0`). Works: 1,483 TSB vouchers in 1.1 s.
+    - **Tally ignores the date range for this collection** and returns the whole current FY (1 Apr – latest). Harmless at this size; Jan–Mar (last FY) can't be read this way.
+    - Helper 1.3.0: answers over 200 KB are gzipped + base64 (`responseGz`, server gunzips); if sending the result fails, it reports the job failed with the reason instead of leaving it running. Self-updated on Dinesh's PC within minutes.
+  - Matched the 551-page netbanking history (1 Jan – 21 Dec, 2,113 lines) against Tally: every one of the 1,483 Tally vouchers (1 Apr – 10 Dec) matched a statement line (same amount and direction, within 5 days). Tally entries stop at 10 Dec.
+  - Learned 86 rules (`created_by` "Learned from Tally (Apr–Dec 2026)"): a key (payer UPI ID, IMPS/NEFT name, narration phrase) is kept only if ≥95% of matching history lines went to one ledger, with at least 2 uses. Over the history they give the right ledger for 1,210 of 1,470 lines, the wrong one for 9, none for 251 (mostly salaries, where Dinesh splits one person across Salary Payable / Advance / Bonus, and cheque-to-self cash). Generic phrases ("RETURN", "INTERNAL TRANSFER", "BONUS 2026"…) were dropped. On the 22 lines after 10 Dec, 17 get a ledger automatically.
+  - Backfilled 1–20 Dec into `acc_bank_txns` (statement "YES Bank netbanking history … (backfill)", balances add up: 2,88,056.60 → 3,02,619.51). 52 lines marked `exported_by = 'already in Tally'` with Tally's ledger; 21 (11–20 Dec) left for Dinesh. Earlier months not loaded (only to keep the SQL small); `/home/claude/work/tsb/s/backfill.ts` with FROM=… regenerates.
+  - Still to see: the first auto-forwarded TSB e-statement going through the Apps Script. Gmail auto-forwarding keeps the From (account.statement@yes.bank.in), so the script's query should catch it; check its label "FTG/Statement processed" and `acc_bank_statements` for TSB.
