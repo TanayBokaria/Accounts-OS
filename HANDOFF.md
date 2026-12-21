@@ -41,6 +41,7 @@ Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS.
 - Outsource Pro: the third seat from 22 Dec makes January two lines (2 + 1 seats). Dinesh may prefer one line of 3. Edit the member's lines.
 
 ## Next pieces of work
+0. **Instaspaces renewals (Tanay, 21 Dec):** Instaspaces (Pegasus) is billed only when they send a renewal request, and Dinesh does it by hand today. Later: spot the renewal request when it arrives, draft the invoice in Dinesh's exact format with the right company details, and send it once he approves. Peacock Wealth Management is no longer a member.
 1. ~~Payments~~ done 7 Dec (sheet sync). Old note: the bank-credits automation (Apps Script in tanay@findthegap.in + n8n) should also POST each matched receipt to Accounts OS. That marks invoices paid and makes the Dues page live. Then switch the "FTG coworking dues check" scheduled task (`trig_01D9mNag6sEeutfFh2kS8xT9`) to read the register.
 2. Reminder emails for unpaid invoices after N days, with Dinesh approving.
 3. More Accounts OS modules (Tuk Tuk, Old Union Farm, portfolio): add an `acc_entities` row each; the billing code is already per-entity.
