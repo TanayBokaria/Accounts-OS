@@ -60,6 +60,12 @@ export default async function Dues() {
   );
 }
 
+// Plain reading of a difference. Tally "Cr" on a member = money received there that no invoice in Tally covers yet.
+const why = (aos: number, tally: number) =>
+  tally < 0 ? (aos === 0 ? 'paid; invoice not yet in Tally' : 'Tally in credit: invoice not yet in Tally?')
+    : tally > aos ? (aos === 0 ? 'Tally says they owe; paid here?' : 'more owed in Tally')
+    : tally === 0 ? 'not owed in Tally: invoice not yet in Tally?' : 'less owed in Tally: receipt or TDS there only?';
+
 const when = (iso: string) => new Date(iso).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' });
 
 /** What each member owes by Accounts OS against their party ledger balance in Tally (read by the helper on Dinesh's PC). */
@@ -71,14 +77,14 @@ function TallyCompare({ data }: { data: Awaited<ReturnType<typeof duesVsTally>> 
   return (
     <>
       <h2 id="tally">Accounts OS against Tally</h2>
-      <p className="small muted">Each member&apos;s dues here against their ledger balance in Tally, as of {when(data.syncedAt)}. A difference usually means a receipt, TDS or an invoice entered on one side only.</p>
+      <p className="small muted">Each member&apos;s dues here against their ledger balance in Tally, as of {when(data.syncedAt)}. A difference usually means a receipt, TDS or an invoice entered on one side only; &quot;Cr&quot; means Tally has the payment but not yet the invoice.</p>
       {off.length === 0 ? <p className="small" style={{ color: 'var(--ok)' }}>Every linked member agrees with Tally{same.length ? ` (${same.length} with dues)` : ''}.</p> : (
         <table className="t cards tvd" style={{ maxWidth: 820 }}>
           <thead><tr><th>Member</th><th>Tally ledger</th><th className="n">Accounts OS</th><th className="n">Tally</th><th className="n">Difference</th></tr></thead>
           <tbody>{off.map(r => (
             <tr key={r.id}><td className="cli"><a href={`/members/${r.id}`}>{r.name}</a></td><td className="led small">{r.ledger}</td>
-              <td className="n aos">{inr(r.aos)}</td><td className="n tal">{inr(r.tally!)}</td>
-              <td className="n dif" style={{ color: 'var(--bad)' }}>{r.diff! > 0 ? '+' : '−'}{inr(Math.abs(r.diff!))}<div className="small muted">{r.diff! > 0 ? 'more in Tally' : 'more here'}</div></td></tr>))}
+              <td className="n aos">{inr(r.aos)}</td><td className="n tal">{r.tally! < 0 ? <>{inr(-r.tally!)} <span className="small muted">Cr</span></> : inr(r.tally!)}</td>
+              <td className="n dif" style={{ color: 'var(--bad)' }}>{r.diff! > 0 ? '+' : '−'}{inr(Math.abs(r.diff!))}<div className="small muted">{why(r.aos, r.tally!)}</div></td></tr>))}
           </tbody>
         </table>)}
       {off.length > 0 && same.length > 0 && <p className="small muted">{same.length} more members with dues agree with Tally.</p>}

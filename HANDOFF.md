@@ -193,4 +193,8 @@ Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS.
     - Tested with pwsh 7: a 1.0.9 copy updated itself to 1.1.0; a 105 s read finished; abandoned jobs were re-queued on start.
   - **Helper 1.0.0 (installed today) can't update itself.** Run the install line once more on Dinesh's PC to get 1.1.0. After that, updates are automatic.
   - 21 Dec, 14:15: Tally stopped answering after an old-style full read (all ledgers with balances) was sent at 08:39 UTC. Tally serves one request at a time, so it froze while working through it, and Dinesh's screen probably froze too. Fixes: the server hands out one job per poll; a "company not open" answer (CMPINFO COMPANY 0) gets a clear message. Heavy all-ledger balance reads are never queued now.
+  - 21 Dec, 15:00: helper 1.1.0 reinstalled.
+    - Reads now take: companies 0.01 s, FTG names (1,984) 0.08 s, FTG debtor balances (778 ledgers under Sundry Debtors, members in "Coworkers-Debtors") 2.1 s. The earlier freeze came from the all-ledger balance read.
+    - **TSB not visible.** Tally's company list shows only FIND THE GAP, so TSB is probably open in a second Tally window. Only one window can answer on port 9000. Ask Dinesh to open TSB in the same window (Alt+F3, Select Company).
+    - **Dues vs Tally.** Most FTG members show Tally in *credit*: Dinesh books receipts daily but December sales invoices later. The comparison now labels this ("paid; invoice not yet in Tally") and shows Cr amounts. Stage 3 (posting sales invoices from Accounts OS) removes the gap.
 
