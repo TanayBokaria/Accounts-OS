@@ -275,3 +275,4 @@ Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS.
   - Failures don't fail the Tally read: they land in the job's `result.learned`. Changes are written to `acc_audit_log` (`rules.learn`).
   - Bank page now has a **Rules** card listing every rule (search, who made it) with **Turn off**. Turning off keeps the row with `ledger = ''` and `created_by = 'Turned off by …'`, so it's ignored when filling lines and never relearned. Ticking "remember" for the same words turns it on again.
   - Offline check (trained Apr–Sep, tested on unseen Oct–Dec lines): 239 right, 12 wrong, 109 left, learning in ~0.1 s. Against today's rules, a 180-day run would add about 4 (e.g. "CHAITHRAA JS", "PRADEEP + BONUS").
+  - Live test 21 Dec 22:05: TSB bank read → learned {matched 52, marked 0, added 0, updated 0}, i.e. the 1–10 Dec lines were already marked and the saved rules already cover them. Nothing to do until new lines and new Tally entries arrive.
