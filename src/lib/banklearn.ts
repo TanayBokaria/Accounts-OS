@@ -8,7 +8,7 @@
 // (it stays in the table with an empty ledger). Read only: nothing is written to Tally.
 import { db, must, allRows, audit } from './db';
 import { compact, ruleMatches } from './tally';
-import { payerKey, counterpartyOf } from './statement';
+import { payerKey, counterpartyOf, utrOf } from './statement';
 
 export const LEARNED_BY = 'Learned from Tally (auto)';
 const isLearned = (by: string | null) => !!by && /^Learned from Tally/.test(by);
@@ -28,25 +28,37 @@ type Pair = { t: Txn; e: Entry; dir: 'in' | 'out'; c: string; ledger: string | n
 const days = (a: string, b: string) => Math.abs(Date.parse(a) - Date.parse(b)) / 864e5;
 const ago = (n: number) => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10);
 
-/** Each bank line with the Tally voucher for it: same direction and amount, within 5 days, nearest date first. */
+/** Each bank line with the Tally voucher for it: same direction and amount, within 5 days.
+ *  First by the bank's own reference (or identical text) in the voucher's narration. Only what's left is paired by nearest
+ *  date, and never when both carry a reference and they differ: two same-amount payments on one day are different payments. */
 export function matchLines(txns: Txn[], entries: Entry[]) {
-  const byKey = new Map<string, Entry[]>();
+  const byKey = new Map<string, { e: Entry; note: string; ref: string | null }[]>();
   for (const e of entries) {
     if (e.cancelled) continue;
     const amt = Number(e.amount_in) > 0 ? Number(e.amount_in) : Number(e.amount_out);
     const k = `${Number(e.amount_in) > 0 ? 'in' : 'out'}|${amt.toFixed(2)}`;
-    byKey.set(k, [...(byKey.get(k) || []), e]);
+    const text = (e.narration || '').split('\t')[0];
+    byKey.set(k, [...(byKey.get(k) || []), { e, note: compact(text), ref: refOf(text) }]);
   }
-  const used = new Set<string>(), pairs: { t: Txn; e: Entry }[] = [];
-  for (const t of [...txns].sort((a, b) => a.txn_date.localeCompare(b.txn_date))) {
-    const amt = t.deposit > 0 ? t.deposit : t.withdrawal;
-    const cands = (byKey.get(`${t.deposit > 0 ? 'in' : 'out'}|${Number(amt).toFixed(2)}`) || [])
-      .filter(e => !used.has(e.guid) && days(e.vdate, t.txn_date) <= MATCH_DAYS)
-      .sort((a, b) => days(a.vdate, t.txn_date) - days(b.vdate, t.txn_date));
-    if (cands[0]) { used.add(cands[0].guid); pairs.push({ t, e: cands[0] }); }
+  const used = new Set<string>(), pairs: { t: Txn; e: Entry }[] = [], left: Txn[] = [];
+  const near = (t: Txn) => (byKey.get(`${t.deposit > 0 ? 'in' : 'out'}|${Number(t.deposit > 0 ? t.deposit : t.withdrawal).toFixed(2)}`) || [])
+    .filter(x => !used.has(x.e.guid) && days(x.e.vdate, t.txn_date) <= MATCH_DAYS)
+    .sort((a, b) => days(a.e.vdate, t.txn_date) - days(b.e.vdate, t.txn_date));
+  const take = (t: Txn, e: Entry) => { used.add(e.guid); pairs.push({ t, e }); };
+  const sorted = [...txns].sort((a, b) => a.txn_date.localeCompare(b.txn_date));
+  for (const t of sorted) {
+    const ref = refOf(t.description), c = compact(t.description);
+    const hit = near(t).find(x => (ref && x.note.includes(ref)) || x.note === c);
+    if (hit) take(t, hit.e); else left.push(t);
+  }
+  for (const t of left) {
+    const ref = refOf(t.description);
+    const hit = near(t).find(x => !ref || !x.ref);
+    if (hit) take(t, hit.e);
   }
   return pairs;
 }
+const refOf = (text: string) => { const u = utrOf(text); return u ? compact(u) : null; };
 
 /** Texts that could identify a line: the payer's UPI ID or bank name, the narration's wordy parts, and name + kind. */
 export function candidates(desc: string): string[] {
