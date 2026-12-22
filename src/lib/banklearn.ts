@@ -62,6 +62,8 @@ const refOf = (text: string) => { const u = utrOf(text); return u ? compact(u) :
 
 /** Texts that could identify a line: the payer's UPI ID or bank name, the narration's wordy parts, and name + kind. */
 export function candidates(desc: string): string[] {
+  // Google Pay, cash and cheques don't say who paid, so the last few payers say nothing about the next one.
+  if (/GOOGLEINDIADIGITAL|CASHDEP|CHQDEP/.test(compact(desc))) return [];
   const out = new Set<string>();
   const k = payerKey(desc); if (k) out.add(k);
   const cp = counterpartyOf(desc);

@@ -213,9 +213,15 @@ export async function payerNameAction(id: string, status: 'active' | 'forgotten'
 }
 
 // ---------- Bank lines → Tally ----------
-export async function setLedgerAction(id: string, ledger: string, remember: { text: string; direction: 'in' | 'out' | 'any' } | null, voucherType: string | null): Promise<Result> {
+export async function setLedgerAction(id: string, ledger: string, remember: { text: string; direction: 'in' | 'out' | 'any' | 'sheet' } | null, voucherType: string | null): Promise<Result> {
   const u = await requireUser(true);
   return wrap(async () => { const { setLedger } = await import('@/lib/bank'); await setLedger(id, ledger, u.email, remember, voucherType); return remember ? `Saved, and remembered for lines containing "${remember.text}"` : 'Saved'; });
+}
+
+/** Confirm that one receipt covers several payers, as split in the bank sheet. */
+export async function setSplitAction(id: string, parts: { name: string; ledger: string; amount: number }[]): Promise<Result> {
+  const u = await requireUser(true);
+  return wrap(async () => { const { setSplit } = await import('@/lib/bank'); await setSplit(id, parts, u.email); return 'Saved'; });
 }
 
 /** A failed Tally import: downloaded lines that aren't in Tally go back to pending. */

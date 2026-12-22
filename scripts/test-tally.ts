@@ -1,6 +1,6 @@
 // Tally XML: requests stay read-only, and answers in the shapes TallyPrime sends parse correctly.
 import { amount, balancesRequest, bankVouchersRequest, parseBankEntries, companiesRequest, esc, invoiceNo, ledgersRequest, parseVouchers, requestRange, salesRequest, matchCompany, parseCompanies, parseLedgers, tallyError, unesc } from '../src/lib/tallyxml';
-import { resolve, ruleMatches, compact } from '../src/lib/tally';
+import { resolve, ruleMatches, compact, voucherRows } from '../src/lib/tally';
 
 let fail = 0;
 const eq = (what: string, got: unknown, want: unknown) => {
@@ -131,6 +131,34 @@ eq('bank request: Export only, bank-type vouchers', /<TALLYREQUEST>Export<\/TALL
   const l = { id: 'x', txn_date: '2026-12-04', line_no: 1, description: 'IMPS/Dinesh N/Salary For Nov26', utr: null, counterparty: null, deposit: 0, withdrawal: 1, balance: 0, ledger: 'Dinesh - Salary', voucher_type: null, exported_at: null, exported_by: null, exported_ledger: null };
   const [r] = resolve([l], [], [], () => null, new Set(['Dinesh -  Salary']));
   eq('snapped to Tally spelling', [r.useLedger, r.warn], ['Dinesh -  Salary', null]);
+}
+
+{ // Dinesh's splits and names from the bank sheet
+  const L = (id: string, d: string, amt: number, desc: string, more = {}) => ({ id, txn_date: d, line_no: 1, description: desc, utr: null, counterparty: null, deposit: amt, withdrawal: 0, balance: 0, ledger: null, voucher_type: null, exported_at: null, exported_by: null, exported_ledger: null, ...more });
+  const G = 'IMPS/GOOGLEINDIADIGITALSERVICESPRIVATELIMITEDNODA/XXX2063/RRN:1/AXIS BANK', UPI = 'UPI/1/From:harishpandi824@okicici/To:X/UPI';
+  const sheet = [{ date: '2026-12-19', amount: 3025, particulars: 'Ms. DORATHY' }, { date: '2026-12-19', amount: 1180, particulars: 'Co-workings (URP)' }, { date: '2026-12-19', amount: 1770, particulars: 'DOT 6 DESIGN STUDIO' }];
+  const known = new Set(['Ms. DORATHY', 'Dot 6 design studio', 'PFC URP Customer', 'A Ltd', 'B Ltd', 'Security Deposit - A Ltd']);
+  const run = (ls: any[], sh: any[], rules: any[] = []) => resolve(ls, rules, sh, () => null, known);
+  const [g, u] = run([L('g', '2026-12-19', 4205, G), L('u', '2026-12-19', 1770, UPI)], sheet);
+  eq('split found, not used until confirmed', [g.useLedger, g.suggested], [null, [{ name: 'Ms. DORATHY', amount: 3025, ledger: 'Ms. DORATHY', deposit: undefined }, { name: 'Co-workings (URP)', amount: 1180, ledger: null, deposit: undefined }]]);
+  eq('other line that day keeps its own row', u.useLedger, 'Dot 6 design studio');
+  eq('parts that do not add up are ignored', run([L('g', '2026-12-19', 4200, G)], sheet)[0].suggested, null);
+  const two = [{ date: '2026-12-01', amount: 100, particulars: 'B LTDX' }, { date: '2026-12-01', amount: 100, particulars: 'A Ltd' }];
+  eq('two splits possible: left alone', run([L('g', '2026-12-01', 200, G)], [...two, { date: '2026-12-01', amount: 100, particulars: 'C' }])[0].suggested, null);
+  const tw = [{ date: '2026-12-01', amount: 16520, particulars: 'A KANNAN' }, { date: '2026-12-01', amount: 16520, particulars: 'Thagai pvt ltd' }];
+  const kn = new Set(['A KANNAN', 'Thagai pvt ltd']);
+  eq('same amount, same day: told apart by name', resolve([L('t', '2026-12-01', 16520, 'NEFT Cr-X-THAGAI PRIVATE LIMITED-Y'), L('k', '2026-12-01', 16520, 'IMPS/A KANNAN/X')], [], tw, () => null, kn).map(r => r.useLedger), ['Thagai pvt ltd', 'A KANNAN']);
+  const un = resolve([L('t', '2026-12-01', 16520, G), L('k', '2026-12-01', 16520, G)], [], tw, () => null, kn);
+  eq('and left to him when it cannot tell', un.map(r => [r.useLedger, r.choices.length]), [[null, 2], [null, 2]]);
+  const rule = [{ id: 'r', match_text: 'A LTD', direction: 'in' as const, ledger: 'A Ltd', voucher_type: null }];
+  const cf = run([L('c', '2026-12-02', 5, 'NEFT A LTD')], [{ date: '2026-12-02', amount: 5, particulars: 'B Ltd' }], rule)[0];
+  eq('rule and sheet disagree: he picks', [cf.useLedger, cf.choices], [null, ['A Ltd', 'B Ltd']]);
+  eq('sheet wins for Google Pay', run([L('c', '2026-12-02', 5, G)], [{ date: '2026-12-02', amount: 5, particulars: 'B Ltd' }], [{ ...rule[0], match_text: 'GOOGLEINDIA' }])[0].useLedger, 'B Ltd');
+  eq('security deposit is not put on the member', run([L('c', '2026-12-02', 5, 'NEFT A LTD')], [{ date: '2026-12-02', amount: 5, particulars: 'A Ltd', deposit: true }], rule)[0].useLedger, null);
+  const sent = run([L('c', '2026-12-02', 5, G, { exported_at: 'x', exported_ledger: 'A Ltd' })], [{ date: '2026-12-02', amount: 5, particulars: 'B Ltd' }])[0];
+  eq('edit after download is flagged', sent.changed, 'The bank sheet now says B Ltd');
+  const done = run([L('g', '2026-12-19', 4205, G, { split: [{ ledger: 'Ms. DORATHY', amount: 3025 }, { ledger: 'PFC URP Customer', amount: 1180 }] })], sheet);
+  eq('split voucher: a row per payer, then the bank', voucherRows(done, 'Bank').slice(1).map(r => [r[0] ? 'date' : null, r[5], r[6], r[7]]), [['date', 'Ms. DORATHY', 3025, 'Cr'], [null, 'PFC URP Customer', 1180, 'Cr'], [null, 'Bank', 4205, 'Dr']]);
 }
 
 if (fail) { console.log(`\n${fail} failed`); process.exit(1); }

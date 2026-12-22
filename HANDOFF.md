@@ -38,7 +38,7 @@ Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS.
 ## Open questions
 - "INVOICE" vs "TAX INVOICE" title: check with the CA. It's `acc_entities.invoice_title`.
 - Is Instaspaces / Pegasus (₹7,000, FTG/339) billed every month?
-- Outsource Pro: the third seat from 22 Dec makes January two lines (2 + 1 seats). Dinesh may prefer one line of 3. Edit the member's lines.
+- Outsource Pro: one line of 3 seats from Jan 2027 (Dinesh, 22 Dec 2026). Done.
 
 ## Next pieces of work
 0. **Instaspaces renewals (Tanay, 21 Dec):** Instaspaces (Pegasus) is billed only when they send a renewal request, and Dinesh does it by hand today. Later: spot the renewal request when it arrives, draft the invoice in Dinesh's exact format with the right company details, and send it once he approves. Peacock Wealth Management is no longer a member.
@@ -296,3 +296,11 @@ Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS.
 - **22 Dec 2026: exact ledger names.** `objects()` squashed double spaces, so 4 FTG ledgers ("Dinesh -  Salary", "Pramod -  Salary", "TDS  on Professional", "Winsum Projects  & Services") were stored with one space, unlike Tally. Now kept exactly, and `resolve()` snaps every suggested ledger (chosen, rule, sheet) to Tally's spelling when exactly one matches.
   - Learning knows "Salary For <month>" as its own kind, so "SAGAR SUMAN + SALARY FOR" → Sagar - Salary beats the hand rule "SAGAR SUMAN" → Salary Advance. FTG replay: 316 right/61 wrong → 335/48.
   - Still missing from the register: FTG/305 (Dot 6, ₹3,540, in Tally), FTG/340 (Sofia Ashraf), FTG/342 (Dot 6).
+- **22 Dec 2026: the Bank Recd sheet feeds Bank → Tally (src/lib/sheetmatch.ts, migration 0013).**
+  - Splits: neighbouring rows on one date that add up exactly to one bank line, in exactly one way, are offered as a split (₹4,205 = Ms. Dorathy 3,025 + Co-workings (URP) 1,180). Not used until Dinesh clicks Confirm split (`acc_bank_txns.split`). Exported as one voucher: a row per payer, then the bank row. **First split import into Tally still to be checked.**
+  - Sheet names → Tally ledgers: rules with direction 'sheet' (13 loaded from Apr–Dec evidence; asked once for new names, e.g. "Co-workings (URP)", which was PFC URP Customer in Tally on 11 Nov). Shown in the Rules card.
+  - Google Pay, cash and cheque lines: the sheet decides, "remember" is off by default, and nothing is learned from them. Rule and sheet disagree → both offered. Security-deposit rows, unknown names, and same-amount payments that can't be told apart → left to him.
+  - Sheet re-read if older than 1 min on the page, and fresh at download. Edits after download show a note on the line; nothing is changed.
+  - Replay on 458 FTG receipts (Apr – 5 Dec): 368 right, 8 different from Tally, 82 left to him.
+- **Dinesh's answers (22 Dec email):** FTG/340 = Sofia Ashraf, FTG/342 = Dot 6; the ₹1,400 = Brewbean; TDS is one journal a month (Dr TDS Receivable, Cr party), so member balances in Tally look higher until it is passed; Outsource Pro one line.
+- FTG/305, 340, 342 still not in the register: the PDFs aren't in his mail or the shared Drive. Need them from Dinesh (Sofia paid ₹9,440 on 15 Dec; Dot 6 paid ₹1,770 × 3 on 18–19 Dec).

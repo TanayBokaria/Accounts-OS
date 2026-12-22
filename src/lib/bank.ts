@@ -60,26 +60,29 @@ export async function ingestStatement(fileName: string, text: string, actor = 'b
   return { entity: e.code, period: [st.period_from, st.period_to], lines: st.txns.length, added, problems };
 }
 
-async function context(e: Ent) {
+async function context(e: Ent, sheetAgeMs: number) {
   // A rule someone turned off keeps an empty ledger (so it isn't learned again) and is skipped here.
   const rules = must(await db().from('acc_ledger_rules').select('id,match_text,direction,ledger,voucher_type').eq('entity_id', e.id).neq('ledger', ''), 'rules') as Rule[];
   const known = new Set((await allRows<{ name: string }>(() => db().from('acc_tally_ledgers').select('name').eq('entity_id', e.id).order('name'), 'ledgers')).map(l => l.name));
   const members = must(await db().from('acc_members').select('name,tally_ledger,bank_names').eq('entity_id', e.id).not('tally_ledger', 'is', null), 'members') as { name: string; tally_ledger: string; bank_names: string[] }[];
-  const memberLedger = (name: string) => members.find(m => [m.name, ...m.bank_names].some(b => compact(b) === compact(name)))?.tally_ledger || null;
+  // What Dinesh said a sheet name means comes first, then the member's Tally ledger.
+  const alias = new Map(rules.filter(r => r.direction === 'sheet').map(r => [compact(r.match_text), r.ledger]));
+  const memberLedger = (name: string) => alias.get(compact(name)) || members.find(m => [m.name, ...m.bank_names].some(b => compact(b) === compact(name)))?.tally_ledger || null;
   let sheet: SheetRow[] = [], sheetError: string | null = null;
   if (e.bank_sheet_id) {
-    try { sheet = parseSheet(await readBankSheetRows(e, 5 * 60e3), true).map(r => ({ date: r.date, amount: r.amount, particulars: r.particulars })); }
+    try { sheet = parseSheet(await readBankSheetRows(e, sheetAgeMs), true).map(r => ({ date: r.date, amount: r.amount, particulars: r.particulars, deposit: r.deposit })); }
     catch (err) { sheetError = (err as Error).message; }
   }
   return { rules, known, memberLedger, sheet, sheetError };
 }
 
-export async function loadLines(code: string, from: string, to: string) {
+/** `sheetAgeMs`: how old a kept copy of Dinesh's sheet may be. A minute for the page; none for a download. */
+export async function loadLines(code: string, from: string, to: string, sheetAgeMs = 60e3) {
   const e = await ent(code);
-  const txns = (must(await db().from('acc_bank_txns').select('id,txn_date,line_no,description,utr,counterparty,deposit,withdrawal,balance,ledger,voucher_type,exported_at,exported_by,exported_ledger')
+  const txns = (must(await db().from('acc_bank_txns').select('id,txn_date,line_no,description,utr,counterparty,deposit,withdrawal,balance,ledger,voucher_type,exported_at,exported_by,exported_ledger,split')
     .eq('entity_id', e.id).gte('txn_date', from).lte('txn_date', to).order('txn_date').order('line_no'), 'lines') as BankTxn[])
     .map(t => ({ ...t, deposit: Number(t.deposit), withdrawal: Number(t.withdrawal), balance: Number(t.balance) }));
-  const c = await context(e);
+  const c = await context(e, sheetAgeMs);
   const lines = resolve(txns, c.rules, c.sheet, c.memberLedger, c.known, { in: e.tally_receipt_type, out: e.tally_payment_type });
   const statements = must(await db().from('acc_bank_statements').select('period_from,period_to,opening,closing,lines_read,file_name').eq('entity_id', e.id).order('period_from'), 'statements') as { period_from: string; period_to: string; opening: number; closing: number; lines_read: number; file_name: string }[];
   return { lines, sheetError: c.sheetError, statements, knownLedgers: [...c.known].sort(), ruleLedgers: [...new Set(c.rules.map(r => r.ledger))].sort(), bankLedger: e.tally_bank_ledger || '', entity: { code: e.code, name: e.name, receipt: e.tally_receipt_type, payment: e.tally_payment_type, hasSheet: !!e.bank_sheet_id } };
@@ -98,12 +101,13 @@ export function continuity(statements: { period_from: string; period_to: string;
 
 export async function exportTally(code: string, from: string, to: string, actor: string, includeExported: boolean) {
   const e = await ent(code);
-  const { lines, bankLedger } = await loadLines(code, from, to);
+  const { lines, bankLedger, sheetError } = await loadLines(code, from, to, 0);
   if (!bankLedger) throw new Error('Set the Tally bank ledger name first');
   const pick = lines.filter(l => includeExported || !l.exported_at);
   const missing = pick.filter(l => !l.useLedger);
   if (missing.length) throw new Error(`${missing.length} line(s) still need a ledger — choose them first`);
   // One unknown name can make Tally reject the import (FTG, 15 Dec 2026: 3 bad names, none of 23 vouchers went in).
+  if (e.bank_sheet_id && sheetError && pick.some(l => l.deposit > 0 && l.source !== 'manual')) throw new Error(`Could not read the bank sheet (${sheetError}) — try again in a minute`);
   const bad = [...new Set(pick.filter(l => l.warn).map(l => l.useLedger))];
   if (bad.length) throw new Error(`Not in Tally's ledger list: ${bad.join(', ')} — pick the right ledger first`);
   if (!pick.length) throw new Error('Nothing to export for these dates (already exported?)');
@@ -117,14 +121,30 @@ export async function exportTally(code: string, from: string, to: string, actor:
   return { file, count: pick.length, code: e.code };
 }
 
-export async function setLedger(id: string, ledger: string | null, actor: string, remember: { text: string; direction: 'in' | 'out' | 'any' } | null, voucherType: string | null) {
+export async function setLedger(id: string, ledger: string | null, actor: string, remember: { text: string; direction: 'in' | 'out' | 'any' | 'sheet' } | null, voucherType: string | null) {
   // The line knows its business, so a rule is always learned for the right Tally company.
   const line = must(await db().from('acc_bank_txns').select('entity_id').eq('id', id).single(), 'line') as { entity_id: string };
-  must(await db().from('acc_bank_txns').update({ ledger: ledger?.trim() || null, voucher_type: voucherType || null }).eq('id', id), 'set ledger');
+  must(await db().from('acc_bank_txns').update({ ledger: ledger?.trim() || null, split: null, voucher_type: voucherType || null }).eq('id', id), 'set ledger');
   if (remember && ledger && compact(remember.text).length >= 3) {
-    must(await db().from('acc_ledger_rules').upsert({ entity_id: line.entity_id, match_text: remember.text.trim(), direction: remember.direction, ledger: ledger.trim(), voucher_type: voucherType || null, created_by: actor }, { onConflict: 'entity_id,match_text,direction' }), 'rule');
+    must(await db().from('acc_ledger_rules').upsert({ entity_id: line.entity_id, match_text: remember.text.trim(), direction: remember.direction, ledger: ledger.trim(), voucher_type: remember.direction === 'sheet' ? null : voucherType || null, created_by: actor }, { onConflict: 'entity_id,match_text,direction' }), 'rule');
   }
   await audit(actor, 'tally.ledger', 'bank_txn', id, { ledger, remember, voucherType });
+}
+
+/** Dinesh confirms that one receipt is several payers. The parts must add up to the line and be real Tally ledgers.
+ *  Sheet names he had to translate are remembered, so he is asked once per name. */
+export async function setSplit(id: string, parts: { name: string; ledger: string; amount: number }[], actor: string) {
+  const line = must(await db().from('acc_bank_txns').select('entity_id,deposit,exported_at').eq('id', id).single(), 'line') as { entity_id: string; deposit: number; exported_at: string | null };
+  if (line.exported_at) throw new Error('This line was already downloaded for Tally');
+  if (parts.length < 2 || parts.length > 6 || parts.some(p => !(p.amount > 0) || !p.ledger?.trim())) throw new Error('Pick a ledger for every part');
+  if (Math.round(parts.reduce((s, p) => s + p.amount, 0) * 100) !== Math.round(Number(line.deposit) * 100)) throw new Error('The parts do not add up to the bank line');
+  const known = new Set((await allRows<{ name: string }>(() => db().from('acc_tally_ledgers').select('name').eq('entity_id', line.entity_id).order('name'), 'ledgers')).map(l => l.name));
+  const bad = parts.filter(p => known.size && !known.has(p.ledger.trim())).map(p => p.ledger);
+  if (bad.length) throw new Error(`Not in Tally's ledger list: ${bad.join(', ')}`);
+  must(await db().from('acc_bank_txns').update({ split: parts.map(p => ({ ledger: p.ledger.trim(), amount: p.amount })), ledger: null }).eq('id', id), 'set split');
+  for (const p of parts) if (p.name && compact(p.name) !== compact(p.ledger))
+    must(await db().from('acc_ledger_rules').upsert({ entity_id: line.entity_id, match_text: p.name.trim(), direction: 'sheet', ledger: p.ledger.trim(), voucher_type: null, created_by: actor }, { onConflict: 'entity_id,match_text,direction', ignoreDuplicates: true }), 'sheet name');
+  await audit(actor, 'tally.split', 'bank_txn', id, { parts });
 }
 
 /** Lines downloaded for Tally that Tally still doesn't have, going by a bank read at least 12 hours after the download. */

@@ -27,7 +27,7 @@ export default function Rules({ rules, canWrite }: { rules: R[]; canWrite: boole
             <thead><tr><th>Lines containing</th><th>Money</th><th>Ledger</th><th>Type</th><th>From</th><th /></tr></thead>
             <tbody>{shown.map(r => (
               <tr key={r.id}>
-                <td>{r.match_text}</td><td className="small">{r.direction === 'in' ? 'in' : r.direction === 'out' ? 'out' : 'either'}</td>
+                <td>{r.match_text}</td><td className="small">{r.direction === 'in' ? 'in' : r.direction === 'out' ? 'out' : r.direction === 'sheet' ? 'bank sheet name' : 'either'}</td>
                 <td>{r.ledger}</td><td className="small">{r.voucher_type || ''}</td>
                 <td className="small muted">{/^Learned from Tally/.test(r.created_by || '') ? 'Tally' : r.created_by}</td>
                 <td>{canWrite && <button className="btn sm" disabled={busy} onClick={() => start(async () => { const x = await turnOffRuleAction(r.id); setMsg(x.ok ? `Turned off: ${r.match_text}` : x.error); if (x.ok) router.refresh(); })}>Turn off</button>}</td>

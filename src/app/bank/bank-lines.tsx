@@ -1,11 +1,11 @@
 'use client';
 import { useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
-import { setLedgerAction } from '@/app/actions';
+import { setLedgerAction, setSplitAction } from '@/app/actions';
 import { dmy, inr } from '@/lib/money';
-import { suggestRuleText } from '@/lib/tally';
+import { suggestRuleText, type Part, type Suggested } from '@/lib/tally';
 
-type L = { id: string; date: string; description: string; utr: string; counterparty: string | null; deposit: number; withdrawal: number; ledger: string | null; source: string | null; why: string | null; vtype: string; warn: string | null; manual: string | null; exportedAt: string | null; exportedBy: string | null };
+type L = { id: string; date: string; description: string; utr: string; counterparty: string | null; deposit: number; withdrawal: number; ledger: string | null; source: string | null; why: string | null; vtype: string; warn: string | null; manual: string | null; split: Part[] | null; suggested: Suggested[] | null; choices: string[]; sheetName: string | null; changed: string | null; exportedAt: string | null; exportedBy: string | null };
 
 const SRC: Record<string, string> = { manual: 'chosen', rule: 'remembered', sheet: 'bank sheet', member: 'member' };
 
@@ -31,11 +31,14 @@ function Row({ l, canWrite, types }: { l: L; canWrite: boolean; types: Types }) 
   const [edit, setEdit] = useState(!l.ledger && !l.exportedAt);
   const [ledger, setLedger] = useState(l.ledger || '');
   const [vtype, setVtype] = useState(l.vtype);
-  const [remember, setRemember] = useState(true);
+  // Google Pay, cash and cheques don't say who paid: a rule on that text would send every later one to the same ledger.
+  const nobody = l.deposit > 0 && /GOOGLE ?INDIA ?DIGITAL|CASH ?DEP|CHQ ?DEP/i.test(l.description);
+  const [remember, setRemember] = useState(!nobody || !!l.sheetName);
+  const [whole, setWhole] = useState(false);   // book a suggested split to one ledger instead
   const [key, setKey] = useState(suggestRuleText(l));
   const [msg, setMsg] = useState('');
   const save = () => start(async () => {
-    const r = await setLedgerAction(l.id, ledger, remember ? { text: key, direction: l.deposit > 0 ? 'in' : 'out' } : null, vtype !== usual ? vtype : null);
+    const r = await setLedgerAction(l.id, ledger, remember ? (l.sheetName ? { text: l.sheetName, direction: 'sheet' } : { text: key, direction: l.deposit > 0 ? 'in' : 'out' }) : null, vtype !== usual ? vtype : null);
     setMsg(r.ok ? '' : r.error); if (r.ok) { setEdit(false); router.refresh(); }
   });
   return (
@@ -48,20 +51,24 @@ function Row({ l, canWrite, types }: { l: L; canWrite: boolean; types: Types }) 
       <td className="led">
         {!edit ? (
           <>
-            <b>{l.ledger || '—'}</b> {l.source && <span className="small muted">({SRC[l.source]})</span>}
+            {l.split ? l.split.map((p, i) => <div key={i}><b>{p.ledger}</b> <span className="small">₹{inr(p.amount, true)}</span></div>) : <b>{l.ledger || '—'}</b>} {l.source && <span className="small muted">({SRC[l.source]})</span>}
             {l.vtype !== usual && <span className="pill draft" style={{ marginLeft: 6 }}>{l.vtype}</span>}
             {l.warn && <span className="flag warn">{l.warn}</span>}
+            {l.changed && <span className="flag warn">{l.changed}{l.exportedAt ? '. This one was already sent to Tally, so correct it there if needed' : ''}</span>}
             {l.exportedAt ? <div className="small muted">exported {new Date(l.exportedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' })}</div>
               : canWrite && <button className="btn sm" style={{ marginLeft: 6 }} onClick={() => setEdit(true)}>Change</button>}
           </>
+        ) : l.suggested && !whole ? (
+          <Split l={l} parts={l.suggested} canWrite={canWrite} onWhole={() => setWhole(true)} />
         ) : (
           <>
             {l.why && <div className="small muted">{l.why}</div>}
+            {l.choices.length > 0 && <div className="row" style={{ margin: '4px 0' }}>{l.choices.map(c => <button key={c} type="button" className="btn sm" onClick={() => setLedger(c)}>{c}</button>)}</div>}
             <input list="ledgers" style={{ width: '100%' }} placeholder="Type or pick the Tally ledger" value={ledger} onChange={e => setLedger(e.target.value)} />
             <div className="row small" style={{ marginTop: 4 }}>
               <select value={vtype} onChange={e => setVtype(e.target.value)}>{[...new Set([types.in, types.out, 'Contra', 'Journal', vtype])].map(v => <option key={v}>{v}</option>)}</select>
-              <label className="row"><input type="checkbox" checked={remember} onChange={e => setRemember(e.target.checked)} /> remember for lines containing</label>
-              {remember && <input value={key} onChange={e => setKey(e.target.value)} style={{ width: 150 }} title='Words in the bank line. Join with " + " when all must appear, e.g. "PRADEEP + SALARY + ADV"' />}
+              <label className="row"><input type="checkbox" checked={remember} onChange={e => setRemember(e.target.checked)} /> {l.sheetName ? <>remember &quot;{l.sheetName}&quot; in the bank sheet as this ledger</> : 'remember for lines containing'}</label>
+              {remember && !l.sheetName && <input value={key} onChange={e => setKey(e.target.value)} style={{ width: 150 }} title='Words in the bank line. Join with " + " when all must appear, e.g. "PRADEEP + SALARY + ADV"' />}
             </div>
             <div className="row" style={{ marginTop: 4 }}>
               <button className="btn sm primary" disabled={busy || !ledger.trim()} onClick={save}>{busy ? 'Saving…' : 'Save'}</button>
@@ -72,5 +79,32 @@ function Row({ l, canWrite, types }: { l: L; canWrite: boolean; types: Types }) 
         )}
       </td>
     </tr>
+  );
+}
+
+/** One receipt, several payers, as Dinesh split it in the bank sheet. Nothing is used until he confirms. */
+function Split({ l, parts, canWrite, onWhole }: { l: L; parts: Suggested[]; canWrite: boolean; onWhole: () => void }) {
+  const router = useRouter();
+  const [busy, start] = useTransition();
+  const [names, setNames] = useState(parts.map(p => p.ledger || ''));
+  const [msg, setMsg] = useState('');
+  const save = () => start(async () => {
+    const r = await setSplitAction(l.id, parts.map((p, i) => ({ name: p.deposit ? '' : p.name, ledger: names[i], amount: p.amount })));
+    setMsg(r.ok ? '' : r.error); if (r.ok) router.refresh();
+  });
+  return (
+    <>
+      <div className="small muted">Split in the bank sheet. Check the ledgers and confirm.</div>
+      {parts.map((p, i) => (
+        <div key={i} style={{ marginTop: 4 }}>
+          <div className="small">{p.name}{p.deposit ? ' (security deposit)' : ''} · <b>₹{inr(p.amount, true)}</b></div>
+          <input list="ledgers" style={{ width: '100%' }} placeholder="Type or pick the Tally ledger" value={names[i]} onChange={e => setNames(names.map((n, k) => (k === i ? e.target.value : n)))} />
+        </div>))}
+      {canWrite && <div className="row" style={{ marginTop: 4 }}>
+        <button className="btn sm primary" disabled={busy || names.some(n => !n.trim())} onClick={save}>{busy ? 'Saving…' : 'Confirm split'}</button>
+        <button className="btn sm" onClick={onWhole}>Use one ledger</button>
+        {msg && <span className="small" style={{ color: 'var(--bad)' }}>{msg}</span>}
+      </div>}
+    </>
   );
 }
