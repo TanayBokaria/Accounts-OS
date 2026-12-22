@@ -12,9 +12,10 @@ import { payerKey, counterpartyOf } from './statement';
 
 export const LEARNED_BY = 'Learned from Tally (auto)';
 const isLearned = (by: string | null) => !!by && /^Learned from Tally/.test(by);
-const MIN_USES = 2, MIN_SHARE = 0.95, MATCH_DAYS = 5, LOOKBACK_DAYS = 365, RECENT_DAYS = 180;
+const MIN_USES = 2, MIN_SHARE = 0.95, STREAK = 5, MATCH_DAYS = 5, LOOKBACK_DAYS = 365, RECENT_DAYS = 180;
 // Narration words that change the ledger for the same person (salary vs advance vs bonus, rent).
 const KINDS = ['SALARY + ADV', 'SALARY', 'BONUS', 'RENT', 'ADVANCE'];
+const KIND_WORDS = ['SALARY', 'ADV', 'BONUS', 'RENT', 'REFUND', 'LOAN'].map(compact);
 // Words that say nothing about who was paid.
 const GENERIC = /^(UPI|IMPS|NEFT|RTGS|NEFTCR|RTGSCR|FROM|PAYMENT|TRANSFER|RETURN|REFUND|INTERNALTRANSFER|NA|SELF|SALARY|BONUS|RENT|ADVANCE)$/;
 
@@ -62,7 +63,28 @@ export function candidates(desc: string): string[] {
   });
 }
 
-/** Rules that pass: ≥2 lines, ≥95% to one ledger, and still right once the longer rules have had their turn. */
+/** The payee behind a line (UPI ID or bank name, alone or with a kind like SALARY), as opposed to loose narration words. */
+function payeeKeys(desc: string) {
+  const names = [payerKey(desc), counterpartyOf(desc)?.toUpperCase()].filter((x): x is string => !!x);
+  return new Set(names.flatMap(n => [n, ...KINDS.map(k => `${n} + ${k}`)]));
+}
+
+/** The ledger the latest STREAK lines all went to, when the other lines look like a rare exception (≥80% agree) or a
+ *  clean switch (he never went back to the old ledger). Null when a payee is genuinely split: ledgers that alternate,
+ *  or exceptions the narration itself explains ("Salary Adv" against "Salary"). */
+export function streakLedger(hits: Pair[]) {
+  if (hits.length < STREAK) return null;
+  const sorted = [...hits].sort((a, b) => a.t.txn_date.localeCompare(b.t.txn_date)), last = sorted.slice(-STREAK), led = last[0].ledger;
+  if (!led || last.some(p => p.ledger !== led)) return null;
+  const same = sorted.filter(p => p.ledger === led), other = sorted.filter(p => p.ledger !== led);
+  const cleanSwitch = sorted.findIndex(p => p.ledger === led) === other.length;
+  if (same.length / sorted.length < 0.8 && !cleanSwitch) return null;
+  const explained = KIND_WORDS.some(k => other.some(p => p.c.includes(k)) && !same.some(p => p.c.includes(k)));
+  return explained ? null : led;
+}
+
+/** Rules that pass: ≥2 lines and ≥95% to one ledger, or (for a payee) the latest 5 in a row to one ledger;
+ *  and still right once the longer rules have had their turn. */
 export function learnRules(pairs: Pair[], existing: { match_text: string; direction: string; ledger: string }[]) {
   const usable = pairs.filter(p => p.ledger);
   // Only candidates that at least two lines with the same ledger produced are worth scanning for.
@@ -70,18 +92,25 @@ export function learnRules(pairs: Pair[], existing: { match_text: string; direct
   for (const p of usable) for (const key of candidates(p.t.description)) {
     const id = `${p.dir}|${key}|${p.ledger}`; const s = seen.get(id) || { key, dir: p.dir, ledger: p.ledger!, n: 0 }; s.n++; seen.set(id, s);
   }
-  const good: { key: string; dir: 'in' | 'out'; ledger: string; vtype: string | null; total: number; n: number }[] = [];
+  const good: { key: string; dir: 'in' | 'out'; ledger: string; vtype: string | null; total: number; n: number; streak: boolean }[] = [];
+  const payees = new Set(usable.flatMap(p => [...payeeKeys(p.t.description)].map(k => `${p.dir}|${k}`)));
   const done = new Set<string>();
   for (const s of seen.values()) {
     if (s.n < MIN_USES || done.has(`${s.dir}|${s.key}`)) continue;
     done.add(`${s.dir}|${s.key}`);
     const hits = usable.filter(p => p.dir === s.dir && ruleMatches(s.key, p.c));
     const byLed = new Map<string, number>(); for (const h of hits) byLed.set(h.ledger!, (byLed.get(h.ledger!) || 0) + 1);
-    const [ledger, n] = [...byLed.entries()].sort((a, b) => b[1] - a[1])[0];
-    if (n < MIN_USES || n / hits.length < MIN_SHARE) continue;
+    let [ledger, n] = [...byLed.entries()].sort((a, b) => b[1] - a[1])[0];
+    let streak = false;
+    if (n < MIN_USES || n / hits.length < MIN_SHARE) {
+      // An old exception, or a ledger he has since moved on from: go by what he does now.
+      const now = payees.has(`${s.dir}|${s.key}`) ? streakLedger(hits) : null;
+      if (!now) continue;
+      ledger = now; n = byLed.get(now)!; streak = true;
+    }
     const vt = new Map<string, number>(); for (const h of hits) if (h.ledger === ledger && h.vtype) vt.set(h.vtype, (vt.get(h.vtype) || 0) + 1);
     const top = [...vt.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || null;
-    good.push({ key: s.key, dir: s.dir, ledger, vtype: top && !/^(receipt|payment|bank receipt|bank payment)$/i.test(top) ? top : null, total: hits.length, n });
+    good.push({ key: s.key, dir: s.dir, ledger, vtype: top && !/^(receipt|payment|bank receipt|bank payment)$/i.test(top) ? top : null, total: hits.length, n, streak });
   }
   // For each line, keep the best rule that gets it right: most certain, then a readable name over a masked account number, then widest.
   const chosen = new Map<string, typeof good[0]>();
@@ -95,15 +124,17 @@ export function learnRules(pairs: Pair[], existing: { match_text: string; direct
   for (let round = 0; round < 4; round++) {
     const all = [...rules.map(r => ({ ...r, mine: true })), ...existing.map(r => ({ key: r.match_text, dir: r.direction, ledger: r.ledger, mine: false }))]
       .sort((a, b) => b.key.length - a.key.length);
-    const score = new Map<string, { right: number; wrong: number }>();
+    const score = new Map<string, { right: number; wrong: number; hits: Pair[] }>();
     for (const p of usable) {
       const r = all.find(r => (r.dir === p.dir || r.dir === 'any') && ruleMatches(r.key, p.c));
       if (!r || !r.mine) continue;
-      const s = score.get(`${r.dir}|${r.key}`) || { right: 0, wrong: 0 };
+      const s = score.get(`${r.dir}|${r.key}`) || { right: 0, wrong: 0, hits: [] };
+      s.hits.push(p);
       if (r.ledger === p.ledger) s.right++; else s.wrong++;
       score.set(`${r.dir}|${r.key}`, s);
     }
-    rules = rules.filter(r => { const s = score.get(`${r.dir}|${r.key}`); return !!s && s.right >= MIN_USES && s.wrong / (s.right + s.wrong) <= 1 - MIN_SHARE; });
+    rules = rules.filter(r => { const s = score.get(`${r.dir}|${r.key}`); if (!s || s.right < MIN_USES) return false;
+      return s.wrong / (s.right + s.wrong) <= 1 - MIN_SHARE || (r.streak && streakLedger(s.hits) === r.ledger); });
   }
   // Skip what the saved rules already do: every line it would fill is filled the same way by one of them.
   return rules.filter(r => !usable.filter(p => p.dir === r.dir && ruleMatches(r.key, p.c))
