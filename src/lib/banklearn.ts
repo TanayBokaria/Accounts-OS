@@ -18,9 +18,11 @@ const KINDS = ['SALARY + ADV', 'SALARY', 'BONUS', 'RENT', 'ADVANCE'];
 const KIND_WORDS = ['SALARY', 'ADV', 'BONUS', 'RENT', 'REFUND', 'LOAN'].map(compact);
 // Words that say nothing about who was paid.
 const GENERIC = /^(UPI|IMPS|NEFT|RTGS|NEFTCR|RTGSCR|FROM|PAYMENT|TRANSFER|RETURN|REFUND|INTERNALTRANSFER|NA|SELF|SALARY|BONUS|RENT|ADVANCE)$/;
+// Only the payer's bank or our branch, e.g. "NEFT CR-FDRL" is anyone paying from Federal Bank.
+const BANK_ONLY = /^((NEFT|RTGS|IMPS)(CR|DR)?[A-Z]{4}|FUNDSTRF.*)$/;
 
 type Txn = { id: string; txn_date: string; description: string; deposit: number; withdrawal: number; exported_at: string | null };
-type Entry = { guid: string; vdate: string; vtype: string | null; amount_in: number; amount_out: number; ledgers: { ledger: string; amount: number }[]; cancelled: boolean };
+type Entry = { guid: string; vdate: string; vtype: string | null; narration: string | null; amount_in: number; amount_out: number; ledgers: { ledger: string; amount: number }[]; cancelled: boolean };
 type Pair = { t: Txn; e: Entry; dir: 'in' | 'out'; c: string; ledger: string | null; vtype: string | null };
 
 const days = (a: string, b: string) => Math.abs(Date.parse(a) - Date.parse(b)) / 864e5;
@@ -59,6 +61,7 @@ export function candidates(desc: string): string[] {
   const lead = desc.replace(/[0-9].*$/, '').trim(); if (lead) out.add(lead.toUpperCase());
   return [...out].filter(x => {
     const parts = x.split(' + ').map(compact);
+    if (BANK_ONLY.test(parts[0])) return false;
     return parts[0].length >= 6 && !GENERIC.test(parts[0]) && (x.includes('@') || !/BANK/.test(parts[0])) && !/\b20\d\d\b/.test(x);
   });
 }
@@ -141,14 +144,38 @@ export function learnRules(pairs: Pair[], existing: { match_text: string; direct
     .every(p => existing.some(e => (e.direction === p.dir || e.direction === 'any') && e.ledger === r.ledger && ruleMatches(e.match_text, p.c))));
 }
 
+/** What to learn from: every Tally voucher on the bank ledger. Dinesh's narrations carry the bank's own text (tab, then
+ *  extras), so this reaches back over the whole year Tally gives us, not just the bank lines held here. Where a voucher
+ *  has no usable narration, the bank line matched to it is used. */
+export function learningPairs(entries: Entry[], matched: Pair[], since: string): Pair[] {
+  const line = new Map(matched.map(p => [p.e.guid, p.t.description]));
+  return entries.filter(e => !e.cancelled && e.vdate >= since).flatMap(e => {
+    const note = (e.narration || '').split('\t')[0].trim(), description = compact(note).length >= 12 ? note : line.get(e.guid);
+    if (!description) return [];
+    const deposit = Number(e.amount_in), withdrawal = Number(e.amount_out);
+    return [{ t: { id: e.guid, txn_date: e.vdate, description, deposit, withdrawal, exported_at: null }, e, dir: deposit > 0 ? 'in' as const : 'out' as const,
+      c: compact(description), ledger: e.ledgers.length === 1 ? e.ledgers[0].ledger : null, vtype: e.vtype }];
+  });
+}
+
+/** Rules this learner saved by itself that the evidence no longer supports (e.g. learned from a few lines, then contradicted). */
+export function unsupported<R extends { match_text: string; direction: string; ledger: string; created_by: string | null }>(pairs: Pair[], existing: R[]) {
+  return existing.filter(r => {
+    if (r.created_by !== LEARNED_BY || !r.ledger) return false;
+    const hits = pairs.filter(p => p.ledger && (r.direction === 'any' || p.dir === r.direction) && ruleMatches(r.match_text, p.c));
+    if (hits.length < MIN_USES) return false;
+    return hits.filter(p => p.ledger === r.ledger).length / hits.length < MIN_SHARE && streakLedger(hits) !== r.ledger;
+  });
+}
+
 export async function learnFromTally(entityId: string) {
   const since = ago(LOOKBACK_DAYS);
   const txns = (await allRows<Txn>(() => db().from('acc_bank_txns').select('id,txn_date,description,deposit,withdrawal,exported_at')
     .eq('entity_id', entityId).gte('txn_date', since).order('txn_date').order('id'), 'bank lines'))
     .map(t => ({ ...t, deposit: Number(t.deposit), withdrawal: Number(t.withdrawal) }));
-  const entries = await allRows<Entry>(() => db().from('acc_tally_bank_entries').select('guid,vdate,vtype,amount_in,amount_out,ledgers,cancelled')
+  const entries = await allRows<Entry>(() => db().from('acc_tally_bank_entries').select('guid,vdate,vtype,narration,amount_in,amount_out,ledgers,cancelled')
     .eq('entity_id', entityId).gte('vdate', ago(LOOKBACK_DAYS + MATCH_DAYS)).order('vdate').order('guid'), 'Tally bank entries');
-  if (!txns.length || !entries.length) return { matched: 0, marked: 0, added: 0, updated: 0 };
+  if (!txns.length || !entries.length) return { matched: 0, marked: 0, added: 0, updated: 0, dropped: 0 };
 
   const pairs: Pair[] = matchLines(txns, entries).map(({ t, e }) => ({
     t, e, dir: t.deposit > 0 ? 'in' : 'out', c: compact(t.description),
@@ -173,10 +200,17 @@ export async function learnFromTally(entityId: string) {
   // 2 + 3. Rules from recent history; hand-made rules stay as they are.
   const existing = must(await db().from('acc_ledger_rules').select('id,match_text,direction,ledger,voucher_type,created_by').eq('entity_id', entityId), 'rules') as
     { id: string; match_text: string; direction: string; ledger: string; voucher_type: string | null; created_by: string | null }[];
-  const recent = pairs.filter(p => p.t.txn_date >= ago(RECENT_DAYS));
-  const learned = learnRules(recent, existing);
+  const recent = learningPairs(entries, pairs, ago(RECENT_DAYS));
+  const stale = unsupported(recent, existing), staleIds = new Set(stale.map(r => r.id));
+  const learned = learnRules(recent, existing.filter(r => !staleIds.has(r.id)));
   const have = new Map(existing.map(r => [`${r.direction}|${compact(r.match_text.replace(/ \+ /g, '+'))}`, r]));
-  let added = 0, updated = 0; const changes: string[] = [];
+  let added = 0, updated = 0, dropped = 0; const changes: string[] = [];
+  const relearned = new Set(learned.map(r => `${r.dir}|${compact(r.key.replace(/ \+ /g, '+'))}`));
+  for (const r of stale) {
+    if (relearned.has(`${r.direction}|${compact(r.match_text.replace(/ \+ /g, '+'))}`)) continue;   // updated below instead
+    must(await db().from('acc_ledger_rules').delete().eq('id', r.id).eq('created_by', LEARNED_BY), 'drop rule');
+    dropped++; changes.push(`dropped ${r.match_text} → ${r.ledger}`);
+  }
   for (const r of learned) {
     const old = have.get(`${r.dir}|${compact(r.key.replace(/ \+ /g, '+'))}`);
     if (old && !isLearned(old.created_by)) continue;                         // someone set this one by hand
@@ -190,6 +224,6 @@ export async function learnFromTally(entityId: string) {
       added++; changes.push(`${r.key} → ${r.ledger}`);
     }
   }
-  if (marked || added || updated) await audit('tally helper', 'rules.learn', 'entity', entityId, { matched: pairs.length, marked, added, updated, changes: changes.slice(0, 50) });
-  return { matched: pairs.length, marked, added, updated };
+  if (marked || added || updated || dropped) await audit('tally helper', 'rules.learn', 'entity', entityId, { matched: pairs.length, marked, added, updated, dropped, changes: changes.slice(0, 50) });
+  return { matched: pairs.length, marked, added, updated, dropped };
 }
