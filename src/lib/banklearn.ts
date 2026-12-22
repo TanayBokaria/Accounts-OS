@@ -22,7 +22,7 @@ const GENERIC = /^(UPI|IMPS|NEFT|RTGS|NEFTCR|RTGSCR|FROM|PAYMENT|TRANSFER|RETURN
 const BANK_ONLY = /^((NEFT|RTGS|IMPS)(CR|DR)?[A-Z]{4}|FUNDSTRF.*)$/;
 
 type Txn = { id: string; txn_date: string; description: string; deposit: number; withdrawal: number; exported_at: string | null };
-type Entry = { guid: string; vdate: string; vtype: string | null; narration: string | null; amount_in: number; amount_out: number; ledgers: { ledger: string; amount: number }[]; cancelled: boolean };
+export type Entry = { guid: string; vdate: string; vtype: string | null; narration: string | null; amount_in: number; amount_out: number; ledgers: { ledger: string; amount: number }[]; cancelled: boolean };
 type Pair = { t: Txn; e: Entry; dir: 'in' | 'out'; c: string; ledger: string | null; vtype: string | null };
 
 const days = (a: string, b: string) => Math.abs(Date.parse(a) - Date.parse(b)) / 864e5;

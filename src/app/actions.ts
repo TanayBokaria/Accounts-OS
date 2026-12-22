@@ -218,6 +218,12 @@ export async function setLedgerAction(id: string, ledger: string, remember: { te
   return wrap(async () => { const { setLedger } = await import('@/lib/bank'); await setLedger(id, ledger, u.email, remember, voucherType); return remember ? `Saved, and remembered for lines containing "${remember.text}"` : 'Saved'; });
 }
 
+/** A failed Tally import: downloaded lines that aren't in Tally go back to pending. */
+export async function putBackAction(code: string): Promise<Result> {
+  const u = await requireUser(true);
+  return wrap(async () => { const { putBack } = await import('@/lib/bank'); const n = await putBack(code, u.email); return n ? `${n} back to pending` : 'Nothing to put back'; });
+}
+
 export async function turnOffRuleAction(id: string): Promise<Result> {
   const u = await requireUser(true);
   return wrap(async () => { const { turnOffRule } = await import('@/lib/bank'); await turnOffRule(id, u.email); return 'Turned off'; });

@@ -72,6 +72,7 @@ export async function refreshNow(actor: string) {
   for (const e of ents) {
     if (!open.some(j => j.kind === 'ledgers' && j.entity_id === e.id)) { await enqueue('ledgers', e.id, ledgersRequest(e.tally_company!), actor); n++; }
     if (!open.some(j => j.kind === 'balances' && j.entity_id === e.id)) { await enqueue('balances', e.id, balancesRequest(e.tally_company!, todayIST()), actor); n++; }
+    if (e.tally_bank_ledger && !open.some(j => j.kind === 'bank' && j.entity_id === e.id)) { await enqueue('bank', e.id, bankVouchersRequest(e.tally_company!, e.tally_bank_ledger, fyStart(todayIST()), todayIST()), actor); n++; }
     if (e.modules?.includes('billing') && !open.some(j => j.kind === 'sales' && j.entity_id === e.id)) { await enqueue('sales', e.id, salesRequest(e.tally_company!, fyStart(todayIST()), todayIST()), actor); n++; }
   }
   await audit(actor, 'tally.refresh', null, null, { jobs: n });

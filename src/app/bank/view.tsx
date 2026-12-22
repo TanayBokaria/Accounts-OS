@@ -1,11 +1,12 @@
 import { requireUser } from '@/lib/auth';
-import { continuity, listRules, loadLines } from '@/lib/bank';
+import { continuity, listRules, loadLines, notInTally } from '@/lib/bank';
 import { db, must } from '@/lib/db';
 import { getEntity } from '@/lib/invoices';
 import { addDays, dmy, inr, todayIST } from '@/lib/money';
 import BankLines from './bank-lines';
 import Ledgers from './ledgers';
 import Rules from './rules';
+import Missing from './missing';
 
 /** Bank → Tally for one business (FTG at /bank, TSB at /tsb/bank). Each business has its own lines, ledgers and rules. */
 export default async function BankView({ code, base, sp }: { code: string; base: string; sp: { from?: string; to?: string } }) {
@@ -16,11 +17,12 @@ export default async function BankView({ code, base, sp }: { code: string; base:
   const def = last[0]?.txn_date || addDays(todayIST(), -1);
   const from = /^\d{4}-\d{2}-\d{2}$/.test(sp.from || '') ? sp.from! : def;
   const to = /^\d{4}-\d{2}-\d{2}$/.test(sp.to || '') ? sp.to! : from;
-  const [{ lines, sheetError, statements, knownLedgers, ruleLedgers, bankLedger, entity }, rules] = await Promise.all([loadLines(code, from, to), listRules(code)]);
+  const [{ lines, sheetError, statements, knownLedgers, ruleLedgers, bankLedger, entity }, rules, lost] = await Promise.all([loadLines(code, from, to), listRules(code), notInTally(code)]);
   const breaks = continuity(statements.filter(s => s.period_to >= addDays(from, -1) && s.period_from <= to));
   const covered = statements.filter(s => s.period_from <= to && s.period_to >= from);
   const unexported = lines.filter(l => !l.exported_at);
   const missing = unexported.filter(l => !l.useLedger);
+  const badNames = [...new Set(unexported.filter(l => l.useLedger && l.warn).map(l => l.useLedger!))];
   const sum = (k: 'deposit' | 'withdrawal') => lines.reduce((s, l) => s + l[k], 0);
   const exp = `/api/tally/export?e=${code}&from=${from}&to=${to}`;
 
@@ -38,6 +40,8 @@ export default async function BankView({ code, base, sp }: { code: string; base:
         <span className="small muted">{lines.length} lines · in ₹{inr(sum('deposit'))} · out ₹{inr(sum('withdrawal'))}</span>
         {u.role !== 'viewer' && (missing.length
           ? <span className="btn gold" style={{ opacity: .5, cursor: 'not-allowed' }} title="Choose the missing ledgers first">Download Tally file ({missing.length} need a ledger)</span>
+          : badNames.length
+          ? <span className="btn gold" style={{ opacity: .5, cursor: 'not-allowed' }} title="Tally would reject these names">Download Tally file ({badNames.length} name{badNames.length > 1 ? 's' : ''} not in Tally)</span>
           : unexported.length
             ? <a className="btn gold" href={exp}>Download Tally file ({unexported.length} vouchers)</a>
             : lines.length ? <a className="btn" href={`${exp}&again=1`} title="Everything here was exported already — download again only if the earlier file was not imported">Download again</a> : null)}
@@ -45,6 +49,8 @@ export default async function BankView({ code, base, sp }: { code: string; base:
       {!statements.length
         ? <div className="note">No statements have reached Accounts OS for {titleCase(entity.name)} yet. They start arriving once its YES Bank e-statements are linked to the morning bank automation.</div>
         : !covered.length && <div className="note">No statement has been received for {from === to ? dmy(from) : `${dmy(from)} – ${dmy(to)}`} yet. Statements usually arrive by 10 am the next day.</div>}
+      {lost.length > 0 && <Missing code={code} lines={lost} canWrite={u.role !== 'viewer'} />}
+      {badNames.length > 0 && <div className="note small">Not in Tally&apos;s ledger list: <b>{badNames.join(', ')}</b>. Click Change on those lines and pick the right ledger. If you just created it in Tally, press Refresh under Settings → Tally and wait a few minutes.</div>}
       {breaks.map((b, i) => <div key={i} className="err">{b}</div>)}
       {sheetError && <div className="note small">Could not read the Bank Recd sheet for names ({sheetError}). Ledgers from the sheet won&apos;t be filled in until that works.</div>}
       {lines.some(l => l.exported_at) && unexported.length > 0 && <div className="note small">Some lines here were already exported; the download only includes the {unexported.length} that weren&apos;t.</div>}

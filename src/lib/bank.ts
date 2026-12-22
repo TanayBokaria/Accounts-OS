@@ -6,6 +6,8 @@ import { readBankSheetRows, parseSheet } from './banksync';
 import { BankTxn, compact, resolve, Resolved, Rule, SheetRow, voucherRows } from './tally';
 import { buildXlsx } from './xlsx';
 import { getEntity } from './invoices';
+import { matchLines, type Entry as TallyEntry } from './banklearn';
+import { addDays, todayIST } from './money';
 import type { Entity } from './billing';
 
 type Ent = Entity & { bank_sheet_id: string | null; tally_bank_ledger: string | null; tally_receipt_type: string; tally_payment_type: string; modules: string[] };
@@ -101,6 +103,9 @@ export async function exportTally(code: string, from: string, to: string, actor:
   const pick = lines.filter(l => includeExported || !l.exported_at);
   const missing = pick.filter(l => !l.useLedger);
   if (missing.length) throw new Error(`${missing.length} line(s) still need a ledger — choose them first`);
+  // One unknown name can make Tally reject the import (FTG, 15 Dec 2026: 3 bad names, none of 23 vouchers went in).
+  const bad = [...new Set(pick.filter(l => l.warn).map(l => l.useLedger))];
+  if (bad.length) throw new Error(`Not in Tally's ledger list: ${bad.join(', ')} — pick the right ledger first`);
   if (!pick.length) throw new Error('Nothing to export for these dates (already exported?)');
   const file = buildXlsx('Accounting Voucher', voucherRows(pick, bankLedger), { widths: [12, 14, 20, 10, 10, 38, 14, 10, 8, 8, 8, 8, 8, 8, 70] });
   const batch = `${from}_${to}_${Date.now()}`;
@@ -120,6 +125,35 @@ export async function setLedger(id: string, ledger: string | null, actor: string
     must(await db().from('acc_ledger_rules').upsert({ entity_id: line.entity_id, match_text: remember.text.trim(), direction: remember.direction, ledger: ledger.trim(), voucher_type: voucherType || null, created_by: actor }, { onConflict: 'entity_id,match_text,direction' }), 'rule');
   }
   await audit(actor, 'tally.ledger', 'bank_txn', id, { ledger, remember, voucherType });
+}
+
+/** Lines downloaded for Tally that Tally still doesn't have, going by a bank read at least 12 hours after the download. */
+export async function notInTally(code: string) {
+  const e = await ent(code);
+  const read = must(await db().from('acc_tally_jobs').select('finished_at').eq('entity_id', e.id).eq('kind', 'bank').eq('status', 'done').order('finished_at', { ascending: false }).limit(1), 'last bank read') as { finished_at: string }[];
+  if (!read.length) return [];
+  const before = new Date(Date.parse(read[0].finished_at) - 12 * 3600e3).toISOString();
+  // Only downloads people made; lines found in Tally by matching are there by definition. Two months is plenty to notice.
+  const since = addDays(todayIST(), -60);
+  const txns = (await allRows<{ id: string; txn_date: string; description: string; deposit: number; withdrawal: number; exported_at: string | null; exported_by: string | null }>(() =>
+    db().from('acc_bank_txns').select('id,txn_date,description,deposit,withdrawal,exported_at,exported_by').eq('entity_id', e.id).gte('txn_date', since).order('txn_date').order('id'), 'lines'))
+    .map(t => ({ ...t, deposit: Number(t.deposit), withdrawal: Number(t.withdrawal) }));
+  const waiting = txns.filter(t => t.exported_at && Date.parse(t.exported_at) < Date.parse(before) && t.exported_by?.includes('@'));
+  if (!waiting.length) return [];
+  const entries = await allRows<TallyEntry>(() => db().from('acc_tally_bank_entries').select('guid,vdate,vtype,narration,amount_in,amount_out,ledgers,cancelled').eq('entity_id', e.id).gte('vdate', addDays(since, -5)).order('vdate').order('guid'), 'Tally bank entries');
+  const there = new Set(matchLines(txns, entries).map(p => p.t.id));
+  return waiting.filter(t => !there.has(t.id)).map(t => ({ id: t.id, date: t.txn_date, amount: t.deposit || -t.withdrawal, description: t.description }));
+}
+
+/** After a failed import: put downloaded lines that Tally doesn't have back to pending. Anything found in Tally is left alone. */
+export async function putBack(code: string, actor: string) {
+  const e = await ent(code), missing = await notInTally(code);
+  if (!missing.length) return 0;
+  const ids = missing.map(m => m.id);
+  const old = must(await db().from('acc_bank_txns').select('id,exported_ledger,exported_at,export_batch').in('id', ids), 'old marks');
+  must(await db().from('acc_bank_txns').update({ exported_at: null, exported_by: null, export_batch: null, exported_ledger: null }).in('id', ids), 'put back');
+  await audit(actor, 'tally.unexport', 'entity', e.id, { why: 'not in Tally', lines: old });
+  return ids.length;
 }
 
 export type { Resolved };
