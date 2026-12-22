@@ -61,6 +61,7 @@ export function resolve(txns: BankTxn[], rules: Rule[], sheet: SheetRow[], membe
         else { const m = memberLedger(name); useLedger = snap(m || name); source = m ? 'member' : 'sheet'; why = `bank sheet: ${name}`; }
       }
     }
+    if (useLedger && !t.exported_at) useLedger = snap(useLedger);   // Tally's exact spelling, whatever the source
     const vtype = t.voucher_type || ruleType || (dir === 'in' ? types.in : types.out);  // each Tally company names these its own way
     const warn = useLedger && known.size && !known.has(useLedger) ? 'Not in the Tally ledger list — check spelling or create it in Tally first' : null;
     return { ...t, useLedger, source, why, vtype, voucherNo: voucherNo(t), warn };

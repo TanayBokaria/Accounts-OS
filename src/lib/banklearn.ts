@@ -14,7 +14,7 @@ export const LEARNED_BY = 'Learned from Tally (auto)';
 const isLearned = (by: string | null) => !!by && /^Learned from Tally/.test(by);
 const MIN_USES = 2, MIN_SHARE = 0.95, STREAK = 5, MATCH_DAYS = 5, LOOKBACK_DAYS = 365, RECENT_DAYS = 180;
 // Narration words that change the ledger for the same person (salary vs advance vs bonus, rent).
-const KINDS = ['SALARY + ADV', 'SALARY', 'BONUS', 'RENT', 'ADVANCE'];
+const KINDS = ['SALARY + ADV', 'SALARY FOR', 'SALARY', 'BONUS', 'RENT', 'ADVANCE'];
 const KIND_WORDS = ['SALARY', 'ADV', 'BONUS', 'RENT', 'REFUND', 'LOAN'].map(compact);
 // Words that say nothing about who was paid.
 const GENERIC = /^(UPI|IMPS|NEFT|RTGS|NEFTCR|RTGSCR|FROM|PAYMENT|TRANSFER|RETURN|REFUND|INTERNALTRANSFER|NA|SELF|SALARY|BONUS|RENT|ADVANCE)$/;

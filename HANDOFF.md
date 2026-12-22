@@ -293,3 +293,6 @@ Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS.
   - `exportTally` now refuses a file with any ledger not in Tally's list; the Bank page names them. Refresh in Settings → Tally also re-reads bank vouchers.
   - `notInTally()` + red box on the Bank page (`bank/missing.tsx`): lines a person downloaded that a Tally read ≥12 h later still doesn't have. "Put back to pending" resets only those (re-checked on the server).
   - Not built yet (proposed to Tanay): using Dinesh's splits from the Bank Recd sheet (e.g. ₹4,205 = 3,025 + 1,180).
+- **22 Dec 2026: exact ledger names.** `objects()` squashed double spaces, so 4 FTG ledgers ("Dinesh -  Salary", "Pramod -  Salary", "TDS  on Professional", "Winsum Projects  & Services") were stored with one space, unlike Tally. Now kept exactly, and `resolve()` snaps every suggested ledger (chosen, rule, sheet) to Tally's spelling when exactly one matches.
+  - Learning knows "Salary For <month>" as its own kind, so "SAGAR SUMAN + SALARY FOR" → Sagar - Salary beats the hand rule "SAGAR SUMAN" → Salary Advance. FTG replay: 316 right/61 wrong → 335/48.
+  - Still missing from the register: FTG/305 (Dot 6, ₹3,540, in Tally), FTG/340 (Sofia Ashraf), FTG/342 (Dot 6).

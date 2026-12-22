@@ -50,7 +50,7 @@ function objects(xml: string, tag: string) {
     const body = m[2] || '';
     const attr = m[1].match(/\bNAME="([^"]*)"/i);
     const inner = body.match(/<NAME\.LIST\b[^>]*>\s*<NAME>([\s\S]*?)<\/NAME>/i) || body.match(/<NAME\b[^>]*>([\s\S]*?)<\/NAME>/i);
-    const name = unesc((attr ? attr[1] : inner ? inner[1] : '')).replace(/\s+/g, ' ').trim();
+    const name = unesc((attr ? attr[1] : inner ? inner[1] : '')).replace(/[\r\n\t]+/g, ' ').trim();   // keep double spaces: "Dinesh -  Salary" is Tally's exact name
     if (name) out.push({ name, body });
   }
   return out;

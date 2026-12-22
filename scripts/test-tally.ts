@@ -126,5 +126,12 @@ eq('bank request: Export only, bank-type vouchers', /<TALLYREQUEST>Export<\/TALL
   eq('rule voucher type used', [c.useLedger, c.vtype], ['Cash', 'Contra']);
 }
 
+{ // Ledger names keep Tally's own double spaces, and other spellings are turned into them.
+  eq('double space kept', parseLedgers('<ENVELOPE><LEDGER NAME="Dinesh -  Salary" RESERVEDNAME=""><PARENT>Salary</PARENT></LEDGER></ENVELOPE>')[0]?.name, 'Dinesh -  Salary');
+  const l = { id: 'x', txn_date: '2026-12-04', line_no: 1, description: 'IMPS/Dinesh N/Salary For Nov26', utr: null, counterparty: null, deposit: 0, withdrawal: 1, balance: 0, ledger: 'Dinesh - Salary', voucher_type: null, exported_at: null, exported_by: null, exported_ledger: null };
+  const [r] = resolve([l], [], [], () => null, new Set(['Dinesh -  Salary']));
+  eq('snapped to Tally spelling', [r.useLedger, r.warn], ['Dinesh -  Salary', null]);
+}
+
 if (fail) { console.log(`\n${fail} failed`); process.exit(1); }
 console.log('\nall Tally XML tests passed');
