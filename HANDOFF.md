@@ -2,7 +2,7 @@
 
 Keep this file current. Anyone (person or Claude session) picking up the work starts here, then reads `CLAUDE.md` for the rules.
 
-_Last updated: 8 Dec 2026, 18:10 IST_
+_Last updated: 22 Dec 2026, 12:15 IST_
 
 ## What this is
 Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS. It replaces Dinesh's AutoCrat mail-merge and the invoices he types by hand. Dinesh approves every invoice before it goes out (Tanay's rule).
@@ -17,8 +17,8 @@ Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS.
 ## Status
 | Step | State |
 |---|---|
-| Schema (migrations 0001, 0002) | ✅ applied |
-| Seed: 34 members, 38 rate lines, Dec invoices FTG/306–339 (₹10,01,534), next no. FTG/340/26-27 | ✅ applied |
+| Schema (migrations 0001–0013) | ✅ applied |
+| Seed: 34 members, 38 rate lines, Dec invoices FTG/306–339 (₹10,01,534). FTG/341 and 343 (sent by Dinesh by hand) imported. Next no. FTG/344/26-27 | ✅ applied |
 | App build | ✅ passes (`npx next build`) |
 | GitHub repo + Vercel project (functions in Mumbai, bom1) + env SUPABASE_URL, SESSION_SECRET, CRON_SECRET, APP_URL | ✅ |
 | `SUPABASE_SERVICE_ROLE_KEY` in Vercel | ✅ Tanay pasted |
@@ -28,12 +28,21 @@ Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS.
 | Bank receipts sync from the "Bank Recd" sheet (on page open if older than 10 min, daily cron 11:00 IST, Sync now button) | ✅ built; starts once ftgaccounts is connected |
 | January dry run, sent to Tanay only, compared with Dinesh's way | ⏳ late Dec |
 | Go live: January invoices from the tool | 🎯 1 Jan 2027 |
-| Bank → Tally: every e-statement line stored (`acc_bank_txns`), ledger per line, TallyPrime "Accounting Voucher" Excel export | ✅ built 11 Dec; waiting for Dinesh's Tally ledger list |
+| **Bank → Tally** (`/bank`, `/tsb/bank`): every e-statement line gets a ledger from rules, Dinesh's bank sheet and what he enters in Tally; he checks, downloads one Excel file and imports it into Tally. Refuses names Tally doesn't have, never includes what is already in Tally, warns when a download never arrived | ✅ live for FTG and TSB; Dinesh using it from 22 Dec |
 | n8n workflow `LjP2DsxkXJ5XJi5v` posts each real statement to `/api/bank/statement` (nodes "Real Statement?" → "Send to Accounts OS", errors don't stop the sheet path) | ✅ published 11 Dec |
 | Statements 30 Nov – 10 Dec backfilled into `acc_bank_txns`, all days add up | ✅ 11 Dec |
 | Works on phones and tablets (Menu button below 1100px, tables become cards on phones, fixed Approve/Send bar, home-screen icon) | ✅ 18 Dec |
-| **Tally helper, stage 1 (read only)**: PowerShell helper on Dinesh's PC polls `/api/tally/export?action=poll` and reads open companies plus ledgers and closing balances from TallyPrime (localhost:9000). Settings → Tally card; "Accounts OS against Tally" on Dues; Tally dot in the header. Migration 0008 applied. See `docs/tally-helper.md` | ✅ built 21 Dec; waiting for Raja to install it on Dinesh's PC (Tally Edit Log 7.0 Gold, data on server, port 9000 checked; PC on 10–6 Mon–Sat) |
-| **The Stubborn Baker (TSB)**: second business (migration 0006), own nav section, Bank → Tally at `/tsb/bank` | ✅ live 21 Dec: account 000563700001813 set; statements auto-forwarded from tanvi.bokaria@gmail.com to tanay@findthegap.in, opened by n8n with TSB's password and sent to Accounts OS only (never Dinesh's FTG sheet); 88 ledger rules (86 learned from Tally); 1–20 Dec backfilled. First forwarded statement not yet seen arriving |
+| **Tally helper, stage 1 (read only)**: PowerShell helper 1.3.0 on Dinesh's PC (ports 9000/9001, 10–6 Mon–Sat) reads companies, ledgers, debtor balances, sales and bank vouchers; learns ledger rules after each bank read. See `docs/tally-helper.md` | ✅ installed and running since 21 Dec |
+| **Tally helper, stage 2 (post approved entries straight into Tally)** | ⛔ not started. Needs Raja to confirm Tally backups and to block ports 9000/9001 from the office network. Helper stays read-only until then |
+| **The Stubborn Baker (TSB)**: second business (migration 0006), own nav section, Bank → Tally at `/tsb/bank` | ✅ live 21 Dec: account 000563700001813 set; statements auto-forwarded from tanvi.bokaria@gmail.com to tanay@findthegap.in, opened by n8n with TSB's password and sent to Accounts OS only (never Dinesh's FTG sheet); 88 ledger rules (86 learned from Tally); 1–20 Dec backfilled. First forwarded statement confirmed end to end 22 Dec; 122+ ledger rules |
+
+## Waiting on (22 Dec 2026)
+- **Dinesh**
+  - Import the corrected 6–14 Dec FTG file (23 vouchers), then clear 4 Dec (9 lines) and 15–21 Dec (17 lines). Two need him: the ₹4,205 split on 19 Dec and Mangai R's ₹5,000 on 4 Dec. TSB: 25 lines from 11–21 Dec.
+  - PDFs of FTG/305, FTG/340 and FTG/342, to add to the register before January's drafts on 25 Dec.
+  - Look through FTG's learned rules once (Rules card on the Bank page).
+- **Raja:** confirm Tally backups; block ports 9000/9001 from the LAN.
+- **To check when it happens:** all 23 vouchers in Tally after the import; the first **split** voucher (19 Dec) imports as one receipt with two names; January drafts on 25 Dec (Outsource Pro = one line, 3 seats).
 
 ## Open questions
 - "INVOICE" vs "TAX INVOICE" title: check with the CA. It's `acc_entities.invoice_title`.
@@ -41,6 +50,8 @@ Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS.
 - Outsource Pro: one line of 3 seats from Jan 2027 (Dinesh, 22 Dec 2026). Done.
 
 ## Next pieces of work
+- Compare January's drafts with Dinesh's way before 1 Jan.
+- Aveline (reception@intermode.in) raises FTG's concentrate invoices directly in Tally with plain numbers (149 on 21 Dec), a separate series from FTG/n. The tool already reads them; they could help suggest who a Google Pay receipt is from.
 0. **Instaspaces renewals (Tanay, 21 Dec):** Instaspaces (Pegasus) is billed only when they send a renewal request, and Dinesh does it by hand today. Later: spot the renewal request when it arrives, draft the invoice in Dinesh's exact format with the right company details, and send it once he approves. Peacock Wealth Management is no longer a member.
 1. ~~Payments~~ done 7 Dec (sheet sync). Old note: the bank-credits automation (Apps Script in tanay@findthegap.in + n8n) should also POST each matched receipt to Accounts OS. That marks invoices paid and makes the Dues page live. Then switch the "FTG coworking dues check" scheduled task (`trig_01D9mNag6sEeutfFh2kS8xT9`) to read the register.
 2. Reminder emails for unpaid invoices after N days, with Dinesh approving.
@@ -261,12 +272,12 @@ Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS.
   - Matched the 551-page netbanking history (1 Jan – 21 Dec, 2,113 lines) against Tally: every one of the 1,483 Tally vouchers (1 Apr – 10 Dec) matched a statement line (same amount and direction, within 5 days). Tally entries stop at 10 Dec.
   - Learned 86 rules (`created_by` "Learned from Tally (Apr–Dec 2026)"): a key (payer UPI ID, IMPS/NEFT name, narration phrase) is kept only if ≥95% of matching history lines went to one ledger, with at least 2 uses. Over the history they give the right ledger for 1,210 of 1,470 lines, the wrong one for 9, none for 251 (mostly salaries, where Dinesh splits one person across Salary Payable / Advance / Bonus, and cheque-to-self cash). Generic phrases ("RETURN", "INTERNAL TRANSFER", "BONUS 2026"…) were dropped. On the 22 lines after 10 Dec, 17 get a ledger automatically.
   - Backfilled 1–20 Dec into `acc_bank_txns` (statement "YES Bank netbanking history … (backfill)", balances add up: 2,88,056.60 → 3,02,619.51). 52 lines marked `exported_by = 'already in Tally'` with Tally's ledger; 21 (11–20 Dec) left for Dinesh. Earlier months not loaded (only to keep the SQL small); `/home/claude/work/tsb/s/backfill.ts` with FROM=… regenerates.
-  - Still to see: the first auto-forwarded TSB e-statement going through the Apps Script. Gmail auto-forwarding keeps the From (account.statement@yes.bank.in), so the script's query should catch it; check its label "FTG/Statement processed" and `acc_bank_statements` for TSB.
+  - (Confirmed 22 Dec.) First auto-forwarded TSB e-statement going through the Apps Script. Gmail auto-forwarding keeps the From (account.statement@yes.bank.in), so the script's query should catch it; check its label "FTG/Statement processed" and `acc_bank_statements` for TSB.
 - **21 Dec 2026: TSB rules, part 2 (0bc56eb).**
   - Rules can now be "A + B" (every part must appear; longest rule wins), and a rule's voucher type is used (before, `voucher_type` on a rule was stored but ignored).
   - Added 34 TSB rules: "<bank name> + SALARY" → that person's Salary Payable ledger and "<bank name> + SALARY + ADV" → their Salary Advance ledger (catches "Salary Adv", "Adv Salary", "Salary Advance"); "CHQ PAID + SELF" / "SELF-ANNANAGAR" → Cash as Contra; "1813@YESB" (UPI paid to the account number, not Tanvi's UPI ID) → URP Customers - Direct Sales; "ACH DR + 0000170834282" → HDFC Loan.
   - Over 1 Apr – 10 Dec (1,483 lines): 1,334 get a ledger (90%), 25 differ from Tally (half are Dinesh's own one-offs), 149 left for Dinesh (one-off suppliers, the two TDS ledgers, early-year "Pradeep", Diwali bonus, loans).
-  - In Tally on 31 Oct, Parimala's and Komathi's salary advances look swapped (Parimala → "Salary Advance - Gomathi", Komathi → "Salary Advance - Parimala S"). Rules use the right way round; ask Dinesh.
+  - In Tally on 31 Oct, Parimala's and Komathi's salary advances look swapped (Parimala → "Salary Advance - Gomathi", Komathi → "Salary Advance - Parimala S"). Rules use the right way round; ask Dinesh. **Wrong: see 22 Dec, Tally was right.**
   - AirMenus never appears by name on TSB's statement. Payouts probably arrive inside the Razorpay settlements (all booked to "RAZORPAY SOFTWARE PRIVATE LIMITED"). Asked Tanay.
 - **21 Dec 2026: learning from Tally (src/lib/banklearn.ts).** Runs after every Tally `bank` read (every 6 h, per business with a bank ledger set):
   1. Matches bank lines to Dinesh's Tally vouchers (same direction and amount, ±5 days, nearest first, one-to-one). Unexported lines that match get `exported_by = 'already in Tally'`, so lines he entered straight in Tally stop showing as pending and can't be imported twice.
@@ -292,8 +303,8 @@ Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS.
 - **22 Dec 2026: failed FTG import of 15 Dec.** Dinesh confirmed the 6–14 Dec file (23 vouchers) didn't go into Tally. Three ledger names came from the bank sheet and don't exist in Tally. The 23 lines are pending again (old values in `acc_audit_log`, `tally.unexport`); ledgers set by hand on 3: NAVU BISTRO LLP, Amethyst Cafe Pvt Ltd - Chennai (₹6,250), - Pondicherry (₹32,100). To check: all 23 in Tally after his new import.
   - `exportTally` now refuses a file with any ledger not in Tally's list; the Bank page names them. Refresh in Settings → Tally also re-reads bank vouchers.
   - `notInTally()` + red box on the Bank page (`bank/missing.tsx`): lines a person downloaded that a Tally read ≥12 h later still doesn't have. "Put back to pending" resets only those (re-checked on the server).
-  - Not built yet (proposed to Tanay): using Dinesh's splits from the Bank Recd sheet (e.g. ₹4,205 = 3,025 + 1,180).
-- **22 Dec 2026: exact ledger names.** `objects()` squashed double spaces, so 4 FTG ledgers ("Dinesh -  Salary", "Pramod -  Salary", "TDS  on Professional", "Winsum Projects  & Services") were stored with one space, unlike Tally. Now kept exactly, and `resolve()` snaps every suggested ledger (chosen, rule, sheet) to Tally's spelling when exactly one matches.
+  - Using Dinesh's splits from the Bank Recd sheet: built the same day, see below.
+- **22 Dec 2026: exact ledger names.** `objects()` squashed double spaces, so 29 FTG ledgers (e.g. "Dinesh -  Salary", "Pramod -  Salary", "TDS  on Professional", "Winsum Projects  & Services") were stored with one space, unlike Tally. Now kept exactly, and `resolve()` snaps every suggested ledger (chosen, rule, sheet) to Tally's spelling when exactly one matches.
   - Learning knows "Salary For <month>" as its own kind, so "SAGAR SUMAN + SALARY FOR" → Sagar - Salary beats the hand rule "SAGAR SUMAN" → Salary Advance. FTG replay: 316 right/61 wrong → 335/48.
   - Still missing from the register: FTG/305 (Dot 6, ₹3,540, in Tally), FTG/340 (Sofia Ashraf), FTG/342 (Dot 6).
 - **22 Dec 2026: the Bank Recd sheet feeds Bank → Tally (src/lib/sheetmatch.ts, migration 0013).**

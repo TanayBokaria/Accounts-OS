@@ -3,7 +3,7 @@
 ## What it is
 A small PowerShell program on Dinesh's PC, where TallyPrime (Edit Log 7.0, Gold) runs with both companies open and the data on the server.
 
-- Every minute while the PC is on, it asks Accounts OS for work: `POST /api/tally/export?action=poll` with header `x-agent-token`.
+- Every 3 minutes while the PC is on (sooner when there is work), it asks Accounts OS for work: `POST /api/tally/export?action=poll` with header `x-agent-token`.
 - It sends each request to Tally on the same PC (`http://localhost:9000`, Tally's own XML interface) and posts Tally's answer back to `?action=result`.
 - It only makes outgoing calls. Nothing on the PC is opened to the internet.
 - All logic is in Accounts OS (`src/lib/tallyagent.ts`, `src/lib/tallyxml.ts`); the helper only relays.
@@ -21,12 +21,17 @@ The helper checks ports 9000 and 9001 every 10 minutes. It asks each one which c
 If a window closes, or a company moves to the other window, the helper finds it again and retries once. If the company isn't open anywhere, the read fails with "not open in Tally" and is retried later. Between checks the helper doesn't touch Tally unless there's something to read, so it never queues behind Dinesh's work.
 
 ## Stage 1: read only
-Two kinds of read, both TallyPrime `Export` requests:
+All reads are TallyPrime `Export` requests (current as of helper 1.3.0, 22 Dec 2026). Idle check-ins are every 3 minutes; answers over 200 KB are compressed.
 
 | Read | When | What happens |
 |---|---|---|
-| Open companies | Every 6 h | The first time, each business is linked to its Tally company by name. You can change the link in Settings → Tally. |
-| Ledgers with group and closing balance | Every 3 h, or **Refresh from Tally now** | Replaces the business's ledger list, used by Bank → Tally and the Dues comparison. Drives the "Accounts OS against Tally" section on Dues. |
+| Open companies | Every 15 min | Links each business to its Tally company by name. You can change the link in Settings → Tally. |
+| Ledger names and groups | Every 6 h | The list used by Bank → Tally. Names are kept exactly, double spaces included. |
+| Debtor balances | Every 2 h | "Accounts OS against Tally" on Dues. |
+| Sales vouchers (businesses billed here) | Every 3 h | Compared with the invoice register; keeps numbering ahead of Tally. |
+| Bank vouchers | Every 6 h, and when the Bank page opens if the last is over 15 min old | Marks lines already in Tally and learns ledger rules (`src/lib/banklearn.ts`). |
+
+**Refresh from Tally now** in Settings asks for all of them.
 
 Writes are blocked in three places:
 1. Accounts OS only builds Export requests.
