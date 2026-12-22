@@ -38,7 +38,7 @@ Start every session by reading `HANDOFF.md`, and update its Status and Log befor
 Every Vercel build costs money (build CPU minutes are the biggest line on the bill), so:
 
 - **Batch your work.** Commit as often as you like, but push once when a piece of work is finished and tested — not after every small fix. One push = at most one build per project.
-- **At most one build a day (Tanay, 22 Dec 2026).** Finished work is pushed with `[skip deploy]` and goes live in one evening build, after Dinesh stops at 6 pm IST. Build sooner only for a fault that could put wrong entries in Tally, send a wrong invoice or stop Dinesh working, or when Tanay asks. Say in the reply whether a change is live or waiting.
+- **At most one build a day (Tanay, 22 Dec 2026).** Finished work is pushed with `[skip deploy]` and goes live in one evening build, after Dinesh stops at 6 pm IST. Build sooner only for a fault that could put wrong entries in Tally, send a wrong invoice or stop Dinesh working, or when Tanay asks. Say in the reply whether a change is live or waiting. While code is waiting, every push needs `[skip deploy]`, notes-only ones too: the gate compares with the last deployment, so any push without it builds the waiting code.
 - **The build gate** (`scripts/vercel-ignore.sh`, the `ignoreCommand` in `vercel.json`) decides on Vercel whether a push builds:
   - only `*.md`, `docs/`, `tests/`, `test/` (and the extra folders named in `ignoreCommand`, e.g. `migrations`) changed since the last deployment → **no build**;
   - `[skip deploy]` in the commit's **first line** → no build (the change goes live with the next build);
