@@ -92,8 +92,9 @@ function Split({ l, parts, canWrite, onWhole }: { l: L; parts: Suggested[]; canW
     const r = await setSplitAction(l.id, parts.map((p, i) => ({ name: p.deposit ? '' : p.name, ledger: names[i], amount: p.amount })));
     setMsg(r.ok ? '' : r.error); if (r.ok) router.refresh();
   });
+  // Ledgers picked but not confirmed yet: the page must not reload into a new version under him.
   return (
-    <>
+    <div data-unsaved={String(names.some((n, i) => n !== (parts[i].ledger || '')))}>
       <div className="small muted">Split in the bank sheet. Check the ledgers and confirm.</div>
       {parts.map((p, i) => (
         <div key={i} style={{ marginTop: 4 }}>
@@ -105,6 +106,6 @@ function Split({ l, parts, canWrite, onWhole }: { l: L; parts: Suggested[]; canW
         <button className="btn sm" onClick={onWhole}>Use one ledger</button>
         {msg && <span className="small" style={{ color: 'var(--bad)' }}>{msg}</span>}
       </div>}
-    </>
+    </div>
   );
 }
