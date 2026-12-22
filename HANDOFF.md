@@ -18,7 +18,7 @@ Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS.
 | Step | State |
 |---|---|
 | Schema (migrations 0001–0013) | ✅ applied |
-| Seed: 34 members, 38 rate lines, Dec invoices FTG/306–339 (₹10,01,534). FTG/341 and 343 (sent by Dinesh by hand) imported. Next no. FTG/344/26-27 | ✅ applied |
+| Seed: 34 members, 38 rate lines, Dec invoices FTG/306–339 (₹10,01,534). FTG/305, 340–343 (made by Dinesh by hand) imported. Next no. FTG/344/26-27 | ✅ applied |
 | App build | ✅ passes (`npx next build`) |
 | GitHub repo + Vercel project (functions in Mumbai, bom1) + env SUPABASE_URL, SESSION_SECRET, CRON_SECRET, APP_URL | ✅ |
 | `SUPABASE_SERVICE_ROLE_KEY` in Vercel | ✅ Tanay pasted |
@@ -39,7 +39,8 @@ Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS.
 ## Waiting on (22 Dec 2026)
 - **Dinesh**
   - Import the corrected 6–14 Dec FTG file (23 vouchers), then clear 4 Dec (9 lines) and 15–21 Dec (17 lines). Two need him: the ₹4,205 split on 19 Dec and Mangai R's ₹5,000 on 4 Dec. TSB: 25 lines from 11–21 Dec.
-  - PDFs of FTG/305, FTG/340 and FTG/342, to add to the register before January's drafts on 25 Dec.
+  - What Dot 6's extra ₹1,770 on 19 Dec is for (three × ₹1,770 received, FTG/342 is ₹3,540).
+- **Tanay/Dinesh:** does Sofia Ashraf renew monthly after 15 Jan 2027? If yes, add a rate line and set her to active; she also needs an email address.
   - Look through FTG's learned rules once (Rules card on the Bank page).
 - **Raja:** confirm Tally backups; block ports 9000/9001 from the LAN.
 - **To check when it happens:** all 23 vouchers in Tally after the import; the first **split** voucher (19 Dec) imports as one receipt with two names; January drafts on 25 Dec (Outsource Pro = one line, 3 seats).
@@ -317,3 +318,4 @@ Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS.
 - FTG/305, 340, 342 still not in the register: the PDFs aren't in his mail or the shared Drive. Need them from Dinesh (Sofia paid ₹9,440 on 15 Dec; Dot 6 paid ₹1,770 × 3 on 18–19 Dec).
 - **22 Dec 2026: never download what Tally already has.** `exportTally` drops lines with a voucher in Tally (matched at download against the last bank read), also for "Download again", which used to include them. Lines found in Tally are labelled "already in Tally" instead of "exported". The Bank page shows counts and when Tally was last checked, and asks for a fresh read when the last is over 15 min old (`freshBankRead`, after the response; arrives within ~4 min while Dinesh's PC is on).
 - **22 Dec 2026: updates and builds.** Dinesh never needs a hard refresh: `live-update.tsx` checks the static `/api/version` every 10 min and on returning to the tab, and reloads when he isn't typing. New rule in CLAUDE.md: at most one build a day, in the evening. **Waiting for the next build:** the split form now counts as unsaved, so that reload can't clear ledgers he has picked but not confirmed.
+- **22 Dec 2026: FTG/305, 340, 342 added from Dinesh's PDFs.** The register now runs 304–343 without gaps. New members, both `paused` (no monthly draft): Dot 6 Design Studio (meeting room, per booking) and Sofia Ashraf (dedicated desk, 15 Dec – 15 Jan). All three are paid: 305 by a UPI receipt on 21 Nov (entered as a manual payment, because the sheet sync starts in December and would otherwise put December's money on it), 340 on 15 Dec, 342 by two × ₹1,770 on 18 Dec. FTG/340 and 342 aren't in Tally yet.
