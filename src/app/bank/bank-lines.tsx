@@ -55,7 +55,7 @@ function Row({ l, canWrite, types }: { l: L; canWrite: boolean; types: Types }) 
             {l.vtype !== usual && <span className="pill draft" style={{ marginLeft: 6 }}>{l.vtype}</span>}
             {l.warn && <span className="flag warn">{l.warn}</span>}
             {l.changed && <span className="flag warn">{l.changed}{l.exportedAt ? '. This one was already sent to Tally, so correct it there if needed' : ''}</span>}
-            {l.exportedAt ? <div className="small muted">exported {new Date(l.exportedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' })}</div>
+            {l.exportedAt ? <div className="small muted">{l.exportedBy === 'already in Tally' ? 'already in Tally, not in the download · found' : 'downloaded'} {new Date(l.exportedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' })}</div>
               : canWrite && <button className="btn sm" style={{ marginLeft: 6 }} onClick={() => setEdit(true)}>Change</button>}
           </>
         ) : l.suggested && !whole ? (

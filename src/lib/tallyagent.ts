@@ -79,6 +79,14 @@ export async function refreshNow(actor: string) {
   return n;
 }
 
+/** Someone is on the Bank page: check Tally again if the last bank read is over 15 minutes old, so what he already entered shows as such. */
+export async function freshBankRead(code: string) {
+  const e = (await entities()).find(x => x.code === code);
+  if (!e?.tally_company || !e.tally_bank_ledger) return;
+  const recent = must(await db().from('acc_tally_jobs').select('id').eq('entity_id', e.id).eq('kind', 'bank').or(`status.in.(queued,running),finished_at.gte."${new Date(Date.now() - 15 * 60e3).toISOString()}"`).limit(1), 'recent bank read') as unknown[];
+  if (!recent.length) await enqueue('bank', e.id, bankVouchersRequest(e.tally_company, e.tally_bank_ledger, new Date(Date.now() - BANK_RECENT_DAYS * 86400e3).toISOString().slice(0, 10), todayIST()), 'bank page');
+}
+
 export async function setTallyCompany(code: string, company: string | null, actor: string) {
   must(await db().from('acc_entities').update({ tally_company: company || null }).eq('code', code), 'tally company');
   await audit(actor, 'tally.company', 'entity', code, { company });

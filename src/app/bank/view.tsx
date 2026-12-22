@@ -1,5 +1,6 @@
 import { requireUser } from '@/lib/auth';
-import { continuity, listRules, loadLines, notInTally } from '@/lib/bank';
+import { after } from 'next/server';
+import { continuity, lastTallyCheck, listRules, loadLines, notInTally } from '@/lib/bank';
 import { db, must } from '@/lib/db';
 import { getEntity } from '@/lib/invoices';
 import { addDays, dmy, inr, todayIST } from '@/lib/money';
@@ -17,7 +18,10 @@ export default async function BankView({ code, base, sp }: { code: string; base:
   const def = last[0]?.txn_date || addDays(todayIST(), -1);
   const from = /^\d{4}-\d{2}-\d{2}$/.test(sp.from || '') ? sp.from! : def;
   const to = /^\d{4}-\d{2}-\d{2}$/.test(sp.to || '') ? sp.to! : from;
-  const [{ lines, sheetError, statements, knownLedgers, ruleLedgers, bankLedger, entity }, rules, lost] = await Promise.all([loadLines(code, from, to), listRules(code), notInTally(code)]);
+  const [{ lines, sheetError, statements, knownLedgers, ruleLedgers, bankLedger, entity }, rules, lost, checked] = await Promise.all([loadLines(code, from, to), listRules(code), notInTally(code), lastTallyCheck(code)]);
+  if (u.role !== 'viewer') after(async () => { try { const { freshBankRead } = await import('@/lib/tallyagent'); await freshBankRead(code); } catch { /* the 6-hourly read still runs */ } });
+  const inTally = lines.filter(l => l.exported_by === 'already in Tally').length;
+  const old = !checked || Date.now() - Date.parse(checked) > 15 * 60e3;
   const breaks = continuity(statements.filter(s => s.period_to >= addDays(from, -1) && s.period_from <= to));
   const covered = statements.filter(s => s.period_from <= to && s.period_to >= from);
   const unexported = lines.filter(l => !l.exported_at);
@@ -53,7 +57,7 @@ export default async function BankView({ code, base, sp }: { code: string; base:
       {badNames.length > 0 && <div className="note small">Not in Tally&apos;s ledger list: <b>{badNames.join(', ')}</b>. Click Change on those lines and pick the right ledger. If you just created it in Tally, press Refresh under Settings → Tally and wait a few minutes.</div>}
       {breaks.map((b, i) => <div key={i} className="err">{b}</div>)}
       {sheetError && <div className="note small">Could not read the Bank Recd sheet for names ({sheetError}). Ledgers from the sheet won&apos;t be filled in until that works.</div>}
-      {lines.some(l => l.exported_at) && unexported.length > 0 && <div className="note small">Some lines here were already exported; the download only includes the {unexported.length} that weren&apos;t.</div>}
+      {lines.length > 0 && <p className="small muted">{unexported.length} to enter in Tally · {inTally} already in Tally · {lines.length - unexported.length - inTally} downloaded before. The download has only the first group. {checked ? `Checked against Tally ${new Date(checked).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' })}.` : 'Not checked against Tally yet.'}{old ? ' A fresh check has been asked for; if you entered something in Tally by hand today, reload this page in about 4 minutes before downloading.' : ''}</p>}
       <BankLines lines={lines.map(l => ({ id: l.id, date: l.txn_date, description: l.description, utr: l.voucherNo, counterparty: l.counterparty, deposit: l.deposit, withdrawal: l.withdrawal, ledger: l.useLedger, source: l.source, why: l.why, vtype: l.vtype, warn: l.warn, manual: l.ledger, split: l.split || null, suggested: l.suggested, choices: l.choices, sheetName: l.sheetName, changed: l.changed, exportedAt: l.exported_at, exportedBy: l.exported_by }))}
         options={[...new Set([...knownLedgers, ...ruleLedgers])]} canWrite={u.role !== 'viewer'} types={{ in: entity.receipt, out: entity.payment }} />
       <Rules rules={rules.map(r => ({ id: r.id, match_text: r.match_text, direction: r.direction, ledger: r.ledger, voucher_type: r.voucher_type, created_by: r.created_by }))} canWrite={u.role !== 'viewer'} />
