@@ -196,6 +196,10 @@ export async function learnFromTally(entityId: string) {
     ledger: e.ledgers.length === 1 ? e.ledgers[0].ledger : null, vtype: e.vtype,
   }));
 
+  // 0. For the scorecard: what the tool would have suggested for them, before today's rules are learned from them.
+  const { keepSuggestions } = await import('./bank');
+  await keepSuggestions(entityId, pairs.filter(p => !p.t.exported_at).map(p => p.t.id));
+
   // 1. Lines already in Tally (entered there directly) stop waiting.
   const at = new Date().toISOString(), byLedger = new Map<string, string[]>();
   for (const p of pairs) if (!p.t.exported_at) {
@@ -210,6 +214,19 @@ export async function learnFromTally(entityId: string) {
     }
     marked += ids.length;
   }
+
+  // For the scorecard: what each scored line is in Tally now, corrections made there included.
+  const scored = new Map((await allRows<{ id: string; final_ledger: string | null; final_vtype: string | null }>(() => db().from('acc_bank_txns').select('id,final_ledger,final_vtype')
+    .eq('entity_id', entityId).gte('txn_date', since).not('suggestion', 'is', null).order('id'), 'scored lines')).map(r => [r.id, r]));
+  const finals = new Map<string, { final_ledger: string; final_vtype: string | null; ids: string[] }>();
+  for (const p of pairs) {
+    const s = scored.get(p.t.id), led = p.e.ledgers.map(l => l.ledger).join(' + ');
+    if (!s || !led || (s.final_ledger === led && s.final_vtype === p.e.vtype)) continue;
+    const k = JSON.stringify([led, p.e.vtype]), g = finals.get(k) || { final_ledger: led, final_vtype: p.e.vtype, ids: [] };
+    g.ids.push(p.t.id); finals.set(k, g);
+  }
+  for (const g of finals.values()) for (let i = 0; i < g.ids.length; i += 200)
+    must(await db().from('acc_bank_txns').update({ final_ledger: g.final_ledger, final_vtype: g.final_vtype }).in('id', g.ids.slice(i, i + 200)), 'final ledger');
 
   // 2 + 3. Rules from recent history; hand-made rules stay as they are.
   const existing = must(await db().from('acc_ledger_rules').select('id,match_text,direction,ledger,voucher_type,created_by').eq('entity_id', entityId), 'rules') as

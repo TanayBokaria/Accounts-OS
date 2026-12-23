@@ -1,5 +1,6 @@
 // Tally XML: requests stay read-only, and answers in the shapes TallyPrime sends parse correctly.
 import { amount, balancesRequest, bankVouchersRequest, parseBankEntries, companiesRequest, esc, invoiceNo, ledgersRequest, parseVouchers, requestRange, salesRequest, matchCompany, parseCompanies, parseLedgers, tallyError, unesc } from '../src/lib/tallyxml';
+import { scoreboard, suggestionOf, verdict } from '../src/lib/score';
 import { resolve, ruleMatches, compact, voucherRows } from '../src/lib/tally';
 
 let fail = 0;
@@ -159,6 +160,18 @@ eq('bank request: Export only, bank-type vouchers', /<TALLYREQUEST>Export<\/TALL
   eq('edit after download is flagged', sent.changed, 'The bank sheet now says B Ltd');
   const done = run([L('g', '2026-12-19', 4205, G, { split: [{ ledger: 'Ms. DORATHY', amount: 3025 }, { ledger: 'PFC URP Customer', amount: 1180 }] })], sheet);
   eq('split voucher: a row per payer, then the bank', voucherRows(done, 'Bank').slice(1).map(r => [r[0] ? 'date' : null, r[5], r[6], r[7]]), [['date', 'Ms. DORATHY', 3025, 'Cr'], [null, 'PFC URP Customer', 1180, 'Cr'], [null, 'Bank', 4205, 'Dr']]);
+}
+
+{ // Scorecard
+  const S = (ledger: string | null, final_ledger: string | null, more = {}) => ({ txn_date: '2026-12-23', description: 'x', amount: 1, exported_by: 'a@b', suggestion: { ledger, source: ledger ? 'rule' as const : null, rule: null, vtype: 'Receipt' }, final_ledger, final_vtype: 'Receipt', ...more });
+  eq('verdicts', [S('A', 'A'), S('A', 'B'), S(null, 'B'), S('A', null), S('A + B', 'B + A'), S('A', 'A', { final_vtype: 'Contra' })].map(verdict), ['right', 'wrong', 'blank', 'waiting', 'right', 'wrong']);
+  const b = scoreboard([S('A', 'A'), S('A', 'B', { exported_by: 'already in Tally' }), S(null, 'B')]);
+  eq('scoreboard', [b.right, b.wrong, b.blank, b.own, b.misses.length], [1, 1, 1, { right: 0, wrong: 1 }, 1]);
+  const base = { id: 'g', txn_date: '2026-12-19', line_no: 1, description: 'NEFT A LTD', utr: null, counterparty: null, deposit: 300, withdrawal: 0, balance: 0, ledger: null, voucher_type: null, exported_at: null, exported_by: null, exported_ledger: null };
+  const kn = new Set(['A Ltd', 'B Ltd']), rule = [{ id: 'r', match_text: 'A LTD', direction: 'in' as const, ledger: 'A Ltd', voucher_type: null }];
+  eq('suggestion from a rule', suggestionOf(resolve([base], rule, [], () => null, kn)[0]), { ledger: 'A Ltd', source: 'rule', rule: 'A LTD', vtype: 'Bank Receipt' });
+  const sp = (n: string) => suggestionOf(resolve([base], [], [{ date: '2026-12-19', amount: 100, particulars: 'A Ltd' }, { date: '2026-12-19', amount: 200, particulars: n }], () => null, kn)[0]);
+  eq('split suggestion: all parts known, or blank', [sp('B Ltd').ledger, sp('Nobody').ledger], ['A Ltd + B Ltd', null]);
 }
 
 if (fail) { console.log(`\n${fail} failed`); process.exit(1); }

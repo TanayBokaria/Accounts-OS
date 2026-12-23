@@ -7,6 +7,7 @@ import { BankTxn, compact, resolve, Resolved, Rule, SheetRow, voucherRows } from
 import { buildXlsx } from './xlsx';
 import { getEntity } from './invoices';
 import { matchLines, type Entry as TallyEntry } from './banklearn';
+import { scoreboard, suggestionOf, type Scored } from './score';
 import { addDays, todayIST } from './money';
 import type { Entity } from './billing';
 
@@ -88,6 +89,36 @@ export async function loadLines(code: string, from: string, to: string, sheetAge
   return { lines, sheetError: c.sheetError, statements, knownLedgers: [...c.known].sort(), ruleLedgers: [...new Set(c.rules.map(r => r.ledger))].sort(), bankLedger: e.tally_bank_ledger || '', entity: { code: e.code, name: e.name, receipt: e.tally_receipt_type, payment: e.tally_payment_type, hasSheet: !!e.bank_sheet_id } };
 }
 
+/** For the scorecard: keep the tool's own suggestion for these lines, once, before a choice, a download or Tally settles them.
+ *  Never stops the work it runs beside, and skips lines someone already chose for (a rule he just taught would look like a hit). */
+export async function keepSuggestions(entityId: string, ids: string[]) {
+  if (!ids.length) return 0;
+  try {
+    const todo: { id: string; txn_date: string }[] = [];
+    for (let i = 0; i < ids.length; i += 200) todo.push(...must(await db().from('acc_bank_txns').select('id,txn_date').in('id', ids.slice(i, i + 200)).is('suggestion', null).is('ledger', null).is('split', null), 'unscored') as { id: string; txn_date: string }[]);
+    if (!todo.length) return 0;
+    const { code } = must(await db().from('acc_entities').select('code').eq('id', entityId).single(), 'entity') as { code: string };
+    const e = await ent(code), dates = todo.map(t => t.txn_date).sort();
+    // Whole days: the sheet tells same-amount payments apart by looking at the day's other lines.
+    const day = (await allRows<BankTxn>(() => db().from('acc_bank_txns').select('id,txn_date,line_no,description,utr,counterparty,deposit,withdrawal,balance').eq('entity_id', entityId).gte('txn_date', dates[0]).lte('txn_date', dates[dates.length - 1]).order('txn_date').order('line_no').order('id'), 'day lines'))
+      .map(t => ({ ...t, deposit: Number(t.deposit), withdrawal: Number(t.withdrawal), balance: Number(t.balance), ledger: null, voucher_type: null, split: null, exported_at: null, exported_by: null, exported_ledger: null }));
+    const c = await context(e, 10 * 60e3), want = new Set(todo.map(t => t.id)), groups = new Map<string, string[]>();
+    for (const r of resolve(day, c.rules, c.sheet, c.memberLedger, c.known, { in: e.tally_receipt_type, out: e.tally_payment_type })) {
+      if (!want.has(r.id) || (c.sheetError && r.deposit > 0)) continue;   // without the sheet a blank would be unfair
+      const k = JSON.stringify(suggestionOf(r)); groups.set(k, [...(groups.get(k) || []), r.id]);
+    }
+    for (const [k, g] of groups) must(await db().from('acc_bank_txns').update({ suggestion: JSON.parse(k) }).in('id', g).is('suggestion', null), 'keep suggestion');
+    return [...groups.values()].flat().length;
+  } catch (err) { console.error('scorecard:', (err as Error).message); return 0; }
+}
+
+export async function loadScore(code: string) {
+  const e = await ent(code);
+  const rows = await allRows<Omit<Scored, 'amount'> & { deposit: number; withdrawal: number }>(() => db().from('acc_bank_txns').select('id,txn_date,description,deposit,withdrawal,exported_by,suggestion,final_ledger,final_vtype')
+    .eq('entity_id', e.id).not('suggestion', 'is', null).order('txn_date').order('id'), 'score');
+  return scoreboard(rows.map(r => ({ ...r, amount: Number(r.deposit) || Number(r.withdrawal) })));
+}
+
 /** Gaps and balance breaks between consecutive statements, so a missing day is noticed before Tally is. */
 export function continuity(statements: { period_from: string; period_to: string; opening: number; closing: number }[]) {
   const out: string[] = [];
@@ -114,6 +145,7 @@ export async function exportTally(code: string, from: string, to: string, actor:
   if (bad.length) throw new Error(`Not in Tally's ledger list: ${bad.join(', ')} — pick the right ledger first`);
   if (!pick.length) throw new Error('Nothing to download for these dates: everything is already in Tally or was downloaded before');
   const file = buildXlsx('Accounting Voucher', voucherRows(pick, bankLedger), { widths: [12, 14, 20, 10, 10, 38, 14, 10, 8, 8, 8, 8, 8, 8, 70] });
+  await keepSuggestions(e.id, pick.map(l => l.id));
   const batch = `${from}_${to}_${Date.now()}`;
   // One write per ledger rather than per line.
   const at = new Date().toISOString(), byLedger = new Map<string, string[]>();
@@ -126,6 +158,12 @@ export async function exportTally(code: string, from: string, to: string, actor:
 export async function setLedger(id: string, ledger: string | null, actor: string, remember: { text: string; direction: 'in' | 'out' | 'any' | 'sheet' } | null, voucherType: string | null) {
   // The line knows its business, so a rule is always learned for the right Tally company.
   const line = must(await db().from('acc_bank_txns').select('entity_id').eq('id', id).single(), 'line') as { entity_id: string };
+  // "A + B" is how a split is shown, not a ledger: saving it would lose the split (FTG 19 Dec 2026, "Ms. DORATHY +").
+  if (ledger && /\s\+(\s|$)/.test(ledger)) {
+    const real = must(await db().from('acc_tally_ledgers').select('name').eq('entity_id', line.entity_id).eq('name', ledger.trim()).limit(1), 'ledger name') as unknown[];
+    if (!real.length) throw new Error('That is more than one ledger. Pick one, or press Cancel to keep the split');
+  }
+  await keepSuggestions(line.entity_id, [id]);   // before the choice and its rule are saved
   must(await db().from('acc_bank_txns').update({ ledger: ledger?.trim() || null, split: null, voucher_type: voucherType || null }).eq('id', id), 'set ledger');
   if (remember && ledger && compact(remember.text).length >= 3) {
     must(await db().from('acc_ledger_rules').upsert({ entity_id: line.entity_id, match_text: remember.text.trim(), direction: remember.direction, ledger: ledger.trim(), voucher_type: remember.direction === 'sheet' ? null : voucherType || null, created_by: actor }, { onConflict: 'entity_id,match_text,direction' }), 'rule');
@@ -143,6 +181,7 @@ export async function setSplit(id: string, parts: { name: string; ledger: string
   const known = new Set((await allRows<{ name: string }>(() => db().from('acc_tally_ledgers').select('name').eq('entity_id', line.entity_id).order('name'), 'ledgers')).map(l => l.name));
   const bad = parts.filter(p => known.size && !known.has(p.ledger.trim())).map(p => p.ledger);
   if (bad.length) throw new Error(`Not in Tally's ledger list: ${bad.join(', ')}`);
+  await keepSuggestions(line.entity_id, [id]);
   must(await db().from('acc_bank_txns').update({ split: parts.map(p => ({ ledger: p.ledger.trim(), amount: p.amount })), ledger: null }).eq('id', id), 'set split');
   for (const p of parts) if (p.name && compact(p.name) !== compact(p.ledger))
     must(await db().from('acc_ledger_rules').upsert({ entity_id: line.entity_id, match_text: p.name.trim(), direction: 'sheet', ledger: p.ledger.trim(), voucher_type: null, created_by: actor }, { onConflict: 'entity_id,match_text,direction', ignoreDuplicates: true }), 'sheet name');

@@ -1,6 +1,6 @@
 import { requireUser } from '@/lib/auth';
 import { after } from 'next/server';
-import { continuity, lastTallyCheck, listRules, loadLines, notInTally } from '@/lib/bank';
+import { continuity, lastTallyCheck, listRules, loadLines, loadScore, notInTally } from '@/lib/bank';
 import { db, must } from '@/lib/db';
 import { getEntity } from '@/lib/invoices';
 import { addDays, dmy, inr, todayIST } from '@/lib/money';
@@ -8,6 +8,7 @@ import BankLines from './bank-lines';
 import Ledgers from './ledgers';
 import Rules from './rules';
 import Missing from './missing';
+import Score from './score';
 
 /** Bank → Tally for one business (FTG at /bank, TSB at /tsb/bank). Each business has its own lines, ledgers and rules. */
 export default async function BankView({ code, base, sp }: { code: string; base: string; sp: { from?: string; to?: string } }) {
@@ -18,7 +19,7 @@ export default async function BankView({ code, base, sp }: { code: string; base:
   const def = last[0]?.txn_date || addDays(todayIST(), -1);
   const from = /^\d{4}-\d{2}-\d{2}$/.test(sp.from || '') ? sp.from! : def;
   const to = /^\d{4}-\d{2}-\d{2}$/.test(sp.to || '') ? sp.to! : from;
-  const [{ lines, sheetError, statements, knownLedgers, ruleLedgers, bankLedger, entity }, rules, lost, checked] = await Promise.all([loadLines(code, from, to), listRules(code), notInTally(code), lastTallyCheck(code)]);
+  const [{ lines, sheetError, statements, knownLedgers, ruleLedgers, bankLedger, entity }, rules, lost, checked, score] = await Promise.all([loadLines(code, from, to), listRules(code), notInTally(code), lastTallyCheck(code), loadScore(code)]);
   if (u.role !== 'viewer') after(async () => { try { const { freshBankRead } = await import('@/lib/tallyagent'); await freshBankRead(code); } catch { /* the 6-hourly read still runs */ } });
   const inTally = lines.filter(l => l.exported_by === 'already in Tally').length;
   const old = !checked || Date.now() - Date.parse(checked) > 15 * 60e3;
@@ -61,6 +62,7 @@ export default async function BankView({ code, base, sp }: { code: string; base:
       <BankLines lines={lines.map(l => ({ id: l.id, date: l.txn_date, description: l.description, utr: l.voucherNo, counterparty: l.counterparty, deposit: l.deposit, withdrawal: l.withdrawal, ledger: l.useLedger, source: l.source, why: l.why, vtype: l.vtype, warn: l.warn, manual: l.ledger, split: l.split || null, suggested: l.suggested, choices: l.choices, sheetName: l.sheetName, changed: l.changed, exportedAt: l.exported_at, exportedBy: l.exported_by }))}
         options={[...new Set([...knownLedgers, ...ruleLedgers])]} canWrite={u.role !== 'viewer'} types={{ in: entity.receipt, out: entity.payment }} />
       <Rules rules={rules.map(r => ({ id: r.id, match_text: r.match_text, direction: r.direction, ledger: r.ledger, voucher_type: r.voucher_type, created_by: r.created_by }))} canWrite={u.role !== 'viewer'} />
+      <Score s={score} />
       <Ledgers count={knownLedgers.length} canWrite={u.role !== 'viewer'} code={code} />
     </>
   );

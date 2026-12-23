@@ -2,7 +2,7 @@
 
 Keep this file current. Anyone (person or Claude session) picking up the work starts here, then reads `CLAUDE.md` for the rules.
 
-_Last updated: 22 Dec 2026, 12:15 IST_
+_Last updated: 23 Dec 2026_
 
 ## What this is
 Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS. It replaces Dinesh's AutoCrat mail-merge and the invoices he types by hand. Dinesh approves every invoice before it goes out (Tanay's rule).
@@ -17,7 +17,7 @@ Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS.
 ## Status
 | Step | State |
 |---|---|
-| Schema (migrations 0001–0013) | ✅ applied |
+| Schema (migrations 0001–0014) | ✅ applied |
 | Seed: 34 members, 38 rate lines, Dec invoices FTG/306–339 (₹10,01,534). FTG/305, 340–343 (made by Dinesh by hand) imported. Next no. FTG/344/26-27 | ✅ applied |
 | App build | ✅ passes (`npx next build`) |
 | GitHub repo + Vercel project (functions in Mumbai, bom1) + env SUPABASE_URL, SESSION_SECRET, CRON_SECRET, APP_URL | ✅ |
@@ -36,14 +36,16 @@ Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS.
 | **Tally helper, stage 2 (post approved entries straight into Tally)** | ⛔ not started. Needs Raja to confirm Tally backups and to block ports 9000/9001 from the office network. Helper stays read-only until then |
 | **The Stubborn Baker (TSB)**: second business (migration 0006), own nav section, Bank → Tally at `/tsb/bank` | ✅ live 21 Dec: account 000563700001813 set; statements auto-forwarded from tanvi.bokaria@gmail.com to tanay@findthegap.in, opened by n8n with TSB's password and sent to Accounts OS only (never Dinesh's FTG sheet); 88 ledger rules (86 learned from Tally); 1–20 Dec backfilled. First forwarded statement confirmed end to end 22 Dec; 122+ ledger rules |
 
-## Waiting on (22 Dec 2026)
+## Waiting on (23 Dec 2026)
 - **Dinesh**
-  - Import the corrected 6–14 Dec FTG file (23 vouchers), then clear 4 Dec (9 lines) and 15–21 Dec (17 lines). Two need him: the ₹4,205 split on 19 Dec and Mangai R's ₹5,000 on 4 Dec. TSB: 25 lines from 11–21 Dec.
+  - Clear FTG 15–22 Dec (20 lines, incl. the ₹4,205 split on 19 Dec, which he must confirm again) and TSB 11–21 Dec (23 lines). The 6–14 Dec and 4 Dec imports are confirmed in Tally.
+  - Confirm SingX's January seats: set to 11 from 1 Jan (was 10), going by FTG/326 as revised 8 Dec.
   - What Dot 6's extra ₹1,770 on 19 Dec is for (three × ₹1,770 received, FTG/342 is ₹3,540).
 - **Tanay/Dinesh:** does Sofia Ashraf renew monthly after 15 Jan 2027? If yes, add a rate line and set her to active; she also needs an email address.
   - Look through FTG's learned rules once (Rules card on the Bank page).
 - **Raja:** confirm Tally backups; block ports 9000/9001 from the LAN.
-- **To check when it happens:** all 23 vouchers in Tally after the import; the first **split** voucher (19 Dec) imports as one receipt with two names; January drafts on 25 Dec (Outsource Pro = one line, 3 seats).
+- **Tanay:** OK to set FTG/327's register total to ₹19,185 (PDF sent, Tally and the payment all say 19,185; the register says 19,184).
+- **To check when it happens:** the first **split** voucher (19 Dec) imports as one receipt with two names; January drafts on 25 Dec (Outsource Pro = one line, 3 seats).
 
 ## Open questions
 - "INVOICE" vs "TAX INVOICE" title: check with the CA. It's `acc_entities.invoice_title`.
@@ -51,6 +53,7 @@ Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS.
 - Outsource Pro: one line of 3 seats from Jan 2027 (Dinesh, 22 Dec 2026). Done.
 
 ## Next pieces of work
+- **Writing to Tally (Tanay's goal, 23 Dec):** scorecard (built 23 Dec) → Dinesh approves and the tool posts → coworking invoices → automatic posting last, one entry type at a time. Salaries, bonuses, advances, drawings, deposits and splits always wait for Dinesh. Before the first write: backups and a restore test, trial on a copy company, unique ID per entry, read-back, daily limit and off switch, tighter helper self-update.
 - Compare January's drafts with Dinesh's way before 1 Jan.
 - Aveline (reception@intermode.in) raises FTG's concentrate invoices directly in Tally with plain numbers (149 on 21 Dec), a separate series from FTG/n. The tool already reads them; they could help suggest who a Google Pay receipt is from.
 0. **Instaspaces renewals (Tanay, 21 Dec):** Instaspaces (Pegasus) is billed only when they send a renewal request, and Dinesh does it by hand today. Later: spot the renewal request when it arrives, draft the invoice in Dinesh's exact format with the right company details, and send it once he approves. Peacock Wealth Management is no longer a member.
@@ -319,3 +322,8 @@ Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS.
 - **22 Dec 2026: never download what Tally already has.** `exportTally` drops lines with a voucher in Tally (matched at download against the last bank read), also for "Download again", which used to include them. Lines found in Tally are labelled "already in Tally" instead of "exported". The Bank page shows counts and when Tally was last checked, and asks for a fresh read when the last is over 15 min old (`freshBankRead`, after the response; arrives within ~4 min while Dinesh's PC is on).
 - **22 Dec 2026: updates and builds.** Dinesh never needs a hard refresh: `live-update.tsx` checks the static `/api/version` every 10 min and on returning to the tab, and reloads when he isn't typing. New rule in CLAUDE.md: at most one build a day, in the evening. The split form now counts as unsaved (live 22 Dec), so that reload can't clear ledgers he has picked but not confirmed.
 - **22 Dec 2026: FTG/305, 340, 342 added from Dinesh's PDFs.** The register now runs 304–343 without gaps. New members, both `paused` (no monthly draft): Dot 6 Design Studio (meeting room, per booking) and Sofia Ashraf (dedicated desk, 15 Dec – 15 Jan). All three are paid: 305 by a UPI receipt on 21 Nov (entered as a manual payment, because the sheet sync starts in December and would otherwise put December's money on it), 340 on 15 Dec, 342 by two × ₹1,770 on 18 Dec. FTG/340 and 342 aren't in Tally yet.
+- **23 Dec 2026**
+  - **Split screen fault fixed.** After Dinesh confirmed a split the row stayed in edit mode and fell into the one-ledger box; saving there wiped the split ("Ms. DORATHY +", FTG 19 Dec ₹4,205). The row now closes, Change reopens the split, and the server refuses "A + B" as a ledger. The line was reset, so the split is offered again.
+  - **Scorecard** (`src/lib/score.ts`, card on the Bank page, migration 0014). `keepSuggestions()` stores the tool's own suggestion once, before a choice, download or Tally match; `learnFromTally` stores what Tally ended up with (`final_ledger`, `final_vtype`) and follows later corrections. Blank when the tool had no single answer. Entries typed straight into Tally are counted apart, as the fairer test. Counting starts with the 23 Dec evening build.
+  - Replay of July–December with the strongest learned rules (5+ uses, all one ledger): 12 of 516 wrong, 11 of them a known person paid for a new reason.
+  - **FTG/326 (SingX)** corrected in the register, 82,600 → 87,397: Dinesh had sent a second revision on 8 Dec with an 11th seat from 14 Dec. Payment now shows TDS 7,407. Rate from 1 Jan set to 11 seats.

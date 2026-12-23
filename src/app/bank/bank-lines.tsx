@@ -29,7 +29,7 @@ function Row({ l, canWrite, types }: { l: L; canWrite: boolean; types: Types }) 
   const router = useRouter();
   const [busy, start] = useTransition();
   const [edit, setEdit] = useState(!l.ledger && !l.exportedAt);
-  const [ledger, setLedger] = useState(l.ledger || '');
+  const [ledger, setLedger] = useState(l.split ? '' : l.ledger || '');
   const [vtype, setVtype] = useState(l.vtype);
   // Google Pay, cash and cheques don't say who paid: a rule on that text would send every later one to the same ledger.
   const nobody = l.deposit > 0 && /GOOGLE ?INDIA ?DIGITAL|CASH ?DEP|CHQ ?DEP/i.test(l.description);
@@ -42,7 +42,7 @@ function Row({ l, canWrite, types }: { l: L; canWrite: boolean; types: Types }) 
     setMsg(r.ok ? '' : r.error); if (r.ok) { setEdit(false); router.refresh(); }
   });
   return (
-    <tr style={l.exportedAt ? { opacity: .6 } : !l.ledger ? { background: 'var(--warn-bg)' } : undefined} data-unsaved={String(edit && ledger !== (l.ledger || ''))}>
+    <tr style={l.exportedAt ? { opacity: .6 } : !l.ledger ? { background: 'var(--warn-bg)' } : undefined} data-unsaved={String(edit && ledger !== (l.split ? '' : l.ledger || ''))}>
       <td className="date">{dmy(l.date)}</td>
       <td className="small narr" style={{ maxWidth: 420, wordBreak: 'break-word' }}>{l.description}</td>
       <td className="mono small utr">{l.utr}</td>
@@ -56,10 +56,12 @@ function Row({ l, canWrite, types }: { l: L; canWrite: boolean; types: Types }) 
             {l.warn && <span className="flag warn">{l.warn}</span>}
             {l.changed && <span className="flag warn">{l.changed}{l.exportedAt ? '. This one was already sent to Tally, so correct it there if needed' : ''}</span>}
             {l.exportedAt ? <div className="small muted">{l.exportedBy === 'already in Tally' ? 'already in Tally, not in the download · found' : 'downloaded'} {new Date(l.exportedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' })}</div>
-              : canWrite && <button className="btn sm" style={{ marginLeft: 6 }} onClick={() => setEdit(true)}>Change</button>}
+              : canWrite && <button className="btn sm" style={{ marginLeft: 6 }} onClick={() => { setWhole(false); setEdit(true); }}>Change</button>}
           </>
-        ) : l.suggested && !whole ? (
-          <Split l={l} parts={l.suggested} canWrite={canWrite} onWhole={() => setWhole(true)} />
+        ) : (l.split || l.suggested) && !whole ? (
+          // A confirmed split reopens as a split. Its names are already Tally ledgers, so there is no sheet name to remember.
+          <Split l={l} parts={l.split ? l.split.map(p => ({ name: p.ledger, ledger: p.ledger, amount: p.amount })) : l.suggested!} confirmed={!!l.split} canWrite={canWrite}
+            onWhole={() => setWhole(true)} onDone={() => setEdit(false)} />
         ) : (
           <>
             {l.why && <div className="small muted">{l.why}</div>}
@@ -83,19 +85,19 @@ function Row({ l, canWrite, types }: { l: L; canWrite: boolean; types: Types }) 
 }
 
 /** One receipt, several payers, as Dinesh split it in the bank sheet. Nothing is used until he confirms. */
-function Split({ l, parts, canWrite, onWhole }: { l: L; parts: Suggested[]; canWrite: boolean; onWhole: () => void }) {
+function Split({ l, parts, confirmed, canWrite, onWhole, onDone }: { l: L; parts: Suggested[]; confirmed: boolean; canWrite: boolean; onWhole: () => void; onDone: () => void }) {
   const router = useRouter();
   const [busy, start] = useTransition();
   const [names, setNames] = useState(parts.map(p => p.ledger || ''));
   const [msg, setMsg] = useState('');
   const save = () => start(async () => {
-    const r = await setSplitAction(l.id, parts.map((p, i) => ({ name: p.deposit ? '' : p.name, ledger: names[i], amount: p.amount })));
-    setMsg(r.ok ? '' : r.error); if (r.ok) router.refresh();
+    const r = await setSplitAction(l.id, parts.map((p, i) => ({ name: p.deposit || confirmed ? '' : p.name, ledger: names[i], amount: p.amount })));
+    setMsg(r.ok ? '' : r.error); if (r.ok) { onDone(); router.refresh(); }
   });
   // Ledgers picked but not confirmed yet: the page must not reload into a new version under him.
   return (
     <div data-unsaved={String(names.some((n, i) => n !== (parts[i].ledger || '')))}>
-      <div className="small muted">Split in the bank sheet. Check the ledgers and confirm.</div>
+      <div className="small muted">{confirmed ? 'Confirmed split. Change a ledger and save, or cancel.' : 'Split in the bank sheet. Check the ledgers and confirm.'}</div>
       {parts.map((p, i) => (
         <div key={i} style={{ marginTop: 4 }}>
           <div className="small">{p.name}{p.deposit ? ' (security deposit)' : ''} · <b>₹{inr(p.amount, true)}</b></div>
@@ -103,6 +105,7 @@ function Split({ l, parts, canWrite, onWhole }: { l: L; parts: Suggested[]; canW
         </div>))}
       {canWrite && <div className="row" style={{ marginTop: 4 }}>
         <button className="btn sm primary" disabled={busy || names.some(n => !n.trim())} onClick={save}>{busy ? 'Saving…' : 'Confirm split'}</button>
+        {confirmed && <button className="btn sm" onClick={onDone}>Cancel</button>}
         <button className="btn sm" onClick={onWhole}>Use one ledger</button>
         {msg && <span className="small" style={{ color: 'var(--bad)' }}>{msg}</span>}
       </div>}
