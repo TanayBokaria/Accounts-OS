@@ -44,7 +44,7 @@ Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS.
 - **Tanay/Dinesh:** does Sofia Ashraf renew monthly after 15 Jan 2027? If yes, add a rate line and set her to active; she also needs an email address.
   - Look through FTG's learned rules once (Rules card on the Bank page).
 - **Raja:** confirm Tally backups; block ports 9000/9001 from the LAN.
-- **Tanay:** OK to set FTG/327's register total to ₹19,185 (PDF sent, Tally and the payment all say 19,185; the register says 19,184).
+- **Dinesh to confirm (Tanay, 23 Dec: only he can; asked in the 23 Dec email). Don't change it before he replies:** set FTG/327's register total to ₹19,185 (PDF sent, Tally and the payment all say 19,185; the register says 19,184).
 - **To check when it happens:** the first **split** voucher (19 Dec) imports as one receipt with two names; January drafts on 25 Dec (Outsource Pro = one line, 3 seats).
 
 ## Open questions
