@@ -54,6 +54,11 @@ Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS.
 - Outsource Pro: one line of 3 seats from Jan 2027 (Dinesh, 22 Dec 2026). Done.
 
 ## Next pieces of work
+- **KYC upload to Drive (Tanay asked 23 Dec; NOT built, waits for his OK on Drive access):** upload on the member page, straight from the browser to the member's folder under `acc_entities.docs_root_url`; find or create the folder; checklist by firm type; add only, never delete. Needs a Drive scope on ftgaccounts' connection (probably full `drive`, as `drive.file` can't see folders the app didn't make) and Dinesh reconnecting. 21 of 37 members have a folder linked. Checklists as Dinesh's own emails ask for them:
+  - **Private limited** (Nexotok, 21 Dec 2026): incorporation certificate; MOA and AOA; MCA master data; mobile and email of MD/CEO; PAN, TAN, GST; all directors' Aadhaar and PAN; bank details/cancelled cheque; business write-up on letterhead.
+  - **Partnership/LLP** (Tri-Bee, 23 Jan 2026): partnership deed; list of partners/MCA data; registration of firm; Form A; all partners' PAN and Aadhaar; firm's PAN, TAN, GST; bank details/cancelled cheque; write-up.
+  - **Proprietorship** (Lexworth, 8 Oct 2026): PAN, TAN, Aadhaar, GST; address proof, mobile and email of proprietor; bank details/cancelled cheque; write-up on letterhead attested by the proprietor.
+  - **Individual:** no separate list found in his mail; proposed PAN, Aadhaar, address proof, mobile and email, bank details, with GST/TAN only if they have them. To confirm.
 - **Writing to Tally (Tanay's goal, 23 Dec):** scorecard (built 23 Dec) → Dinesh approves and the tool posts → coworking invoices → automatic posting last, one entry type at a time. Salaries, bonuses, advances, drawings, deposits and splits always wait for Dinesh. Before the first write: backups and a restore test, trial on a copy company, unique ID per entry, read-back, daily limit and off switch, tighter helper self-update.
 - Compare January's drafts with Dinesh's way before 1 Jan.
 - Aveline (reception@intermode.in) raises FTG's concentrate invoices directly in Tally with plain numbers (149 on 21 Dec), a separate series from FTG/n. The tool already reads them; they could help suggest who a Google Pay receipt is from.
