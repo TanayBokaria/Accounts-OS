@@ -87,6 +87,15 @@ export async function freshBankRead(code: string) {
   if (!recent.length) await enqueue('bank', e.id, bankVouchersRequest(e.tally_company, e.tally_bank_ledger, new Date(Date.now() - BANK_RECENT_DAYS * 86400e3).toISOString().slice(0, 10), todayIST()), 'bank page');
 }
 
+/** The ledger names again. Opening the Bank page asks at most every 15 minutes; the button there asks at once. */
+export async function readLedgersNow(code: string, minAgeMin = 0) {
+  const e = (await entities()).find(x => x.code === code);
+  if (!e?.tally_company) { if (minAgeMin) return; throw new Error('This business is not linked to a Tally company yet'); }
+  const or = 'status.in.(queued,running)' + (minAgeMin ? `,created_at.gte."${new Date(Date.now() - minAgeMin * 60e3).toISOString()}"` : '');
+  const recent = must(await db().from('acc_tally_jobs').select('id').eq('entity_id', e.id).eq('kind', 'ledgers').or(or).limit(1), 'recent ledger read') as unknown[];
+  if (!recent.length) await enqueue('ledgers', e.id, ledgersRequest(e.tally_company), 'bank page');
+}
+
 export async function setTallyCompany(code: string, company: string | null, actor: string) {
   must(await db().from('acc_entities').update({ tally_company: company || null }).eq('code', code), 'tally company');
   await audit(actor, 'tally.company', 'entity', code, { company });

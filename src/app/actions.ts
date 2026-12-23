@@ -249,6 +249,9 @@ export async function importLedgersAction(text: string, replace: boolean, code =
     const rows = text.split(/\r?\n/).map(l => l.split('\t')).map(([n, g]) => ({ name: (n || '').trim(), ledger_group: (g || '').trim() || null }))
       .filter(r => r.name && !/^(particulars|name|ledger name|list of ledgers)$/i.test(r.name));
     if (!rows.length) throw new Error('Paste at least one ledger name');
+    // Tally's own list is never overwritten by a paste. On 23 Dec 2026 one new name pasted here wiped TSB's whole list.
+    const fromTally = must(await db().from('acc_tally_ledgers').select('name').eq('entity_id', ent.id).eq('source', 'tally').limit(1), 'ledger source') as unknown[];
+    if (fromTally.length) throw new Error('This list comes straight from Tally, so nothing needs pasting. Reload the page and press "Get new ledgers from Tally"');
     if (replace) must(await db().from('acc_tally_ledgers').delete().eq('entity_id', ent.id), 'clear ledgers');
     const uniq = [...new Map(rows.map(r => [r.name, r])).values()];
     must(await db().from('acc_tally_ledgers').upsert(uniq.map(r => ({ entity_id: ent.id, ...r })), { onConflict: 'entity_id,name' }), 'ledgers');
@@ -275,6 +278,12 @@ export async function tallyRevokeAction(): Promise<Result> {
 export async function tallyRefreshAction(): Promise<Result> {
   const u = await requireUser(true);
   return wrap(async () => { const { refreshNow } = await import('@/lib/tallyagent'); const n = await refreshNow(u.email); return n ? 'Asked Tally for fresh figures; they arrive within a minute while Dinesh\u2019s PC is on' : 'Already waiting for Tally'; });
+}
+
+/** Bank page: read this business's ledger list from Tally now (a ledger was just created there). */
+export async function newLedgersAction(code: string): Promise<Result> {
+  await requireUser(true);
+  return wrap(async () => { const { readLedgersNow } = await import('@/lib/tallyagent'); await readLedgersNow(code); return 'Asked Tally. New ledgers appear here in about 3 minutes, while Tally is open on Dinesh\u2019s PC'; });
 }
 
 export async function tallyCompanyAction(code: string, company: string): Promise<Result> {

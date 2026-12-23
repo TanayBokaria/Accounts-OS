@@ -20,7 +20,8 @@ export default async function BankView({ code, base, sp }: { code: string; base:
   const from = /^\d{4}-\d{2}-\d{2}$/.test(sp.from || '') ? sp.from! : def;
   const to = /^\d{4}-\d{2}-\d{2}$/.test(sp.to || '') ? sp.to! : from;
   const [{ lines, sheetError, statements, knownLedgers, ruleLedgers, bankLedger, entity }, rules, lost, checked, score] = await Promise.all([loadLines(code, from, to), listRules(code), notInTally(code), lastTallyCheck(code), loadScore(code)]);
-  if (u.role !== 'viewer') after(async () => { try { const { freshBankRead } = await import('@/lib/tallyagent'); await freshBankRead(code); } catch { /* the 6-hourly read still runs */ } });
+  if (u.role !== 'viewer') after(async () => { try { const { freshBankRead, readLedgersNow } = await import('@/lib/tallyagent'); await readLedgersNow(code, 15); await freshBankRead(code); } catch { /* the 6-hourly read still runs */ } });
+  const linked = !!(e as { tally_company?: string | null }).tally_company;
   const inTally = lines.filter(l => l.exported_by === 'already in Tally').length;
   const old = !checked || Date.now() - Date.parse(checked) > 15 * 60e3;
   const breaks = continuity(statements.filter(s => s.period_to >= addDays(from, -1) && s.period_from <= to));
@@ -55,7 +56,7 @@ export default async function BankView({ code, base, sp }: { code: string; base:
         ? <div className="note">No statements have reached Accounts OS for {titleCase(entity.name)} yet. They start arriving once its YES Bank e-statements are linked to the morning bank automation.</div>
         : !covered.length && <div className="note">No statement has been received for {from === to ? dmy(from) : `${dmy(from)} – ${dmy(to)}`} yet. Statements usually arrive by 10 am the next day.</div>}
       {lost.length > 0 && <Missing code={code} lines={lost} canWrite={u.role !== 'viewer'} />}
-      {badNames.length > 0 && <div className="note small">Not in Tally&apos;s ledger list: <b>{badNames.join(', ')}</b>. Click Change on those lines and pick the right ledger. If you just created it in Tally, press Refresh under Settings → Tally and wait a few minutes.</div>}
+      {badNames.length > 0 && <div className="note small">Not in Tally&apos;s ledger list: <b>{badNames.join(', ')}</b>. Click Change on those lines and pick the right ledger. If you just created it in Tally, press &quot;Get new ledgers from Tally&quot; at the bottom of this page.</div>}
       {breaks.map((b, i) => <div key={i} className="err">{b}</div>)}
       {sheetError && <div className="note small">Could not read the Bank Recd sheet for names ({sheetError}). Ledgers from the sheet won&apos;t be filled in until that works.</div>}
       {lines.length > 0 && <p className="small muted">{unexported.length} to enter in Tally · {inTally} already in Tally · {lines.length - unexported.length - inTally} downloaded before. The download has only the first group. {checked ? `Checked against Tally ${new Date(checked).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' })}.` : 'Not checked against Tally yet.'}{old ? ' A fresh check has been asked for; if you entered something in Tally by hand today, reload this page in about 4 minutes before downloading.' : ''}</p>}
@@ -63,7 +64,7 @@ export default async function BankView({ code, base, sp }: { code: string; base:
         options={[...new Set([...knownLedgers, ...ruleLedgers])]} canWrite={u.role !== 'viewer'} types={{ in: entity.receipt, out: entity.payment }} />
       <Rules rules={rules.map(r => ({ id: r.id, match_text: r.match_text, direction: r.direction, ledger: r.ledger, voucher_type: r.voucher_type, created_by: r.created_by }))} canWrite={u.role !== 'viewer'} />
       <Score s={score} />
-      <Ledgers count={knownLedgers.length} canWrite={u.role !== 'viewer'} code={code} />
+      <Ledgers linked={linked} count={knownLedgers.length} canWrite={u.role !== 'viewer'} code={code} />
     </>
   );
 }
