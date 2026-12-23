@@ -1,5 +1,5 @@
 import 'server-only';
-// Google sign-in (who is using the app), Gmail sending and reading the bank-receipts sheet (as the company's accounts mailbox).
+// Google sign-in (who is using the app), and as the company's accounts mailbox: Gmail sending, the bank-receipts sheet and member documents (drive.ts).
 import { db, must } from './db';
 
 const AUTH = 'https://accounts.google.com/o/oauth2/v2/auth';
@@ -13,7 +13,7 @@ export function authUrl(kind: 'login' | 'gmail', state: string, loginHint?: stri
     redirect_uri: `${appUrl()}/api/auth/callback`,
     response_type: 'code',
     state,
-    scope: kind === 'login' ? 'openid email profile' : 'openid email https://www.googleapis.com/auth/gmail.send https://www.googleapis.com/auth/spreadsheets.readonly',
+    scope: kind === 'login' ? 'openid email profile' : 'openid email https://www.googleapis.com/auth/gmail.send https://www.googleapis.com/auth/spreadsheets.readonly https://www.googleapis.com/auth/drive',
     prompt: kind === 'gmail' ? 'consent' : 'select_account',
     access_type: kind === 'gmail' ? 'offline' : 'online',
   });

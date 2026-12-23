@@ -15,6 +15,7 @@ export type Member = {
   gstin: string | null; state_code: string; emails_to: string[]; emails_cc: string[]; contact: string | null;
   deducts_tds: boolean; bank_names: string[]; billing_cycle: 'calendar' | 'anniversary'; anchor_day: number | null;
   status: 'active' | 'paused' | 'left'; start_date: string | null; end_date: string | null; notes: string | null; docs_url?: string | null;
+  firm_type?: 'private' | 'partnership' | 'proprietorship' | 'individual' | null; docs_flags?: Record<string, 'done' | 'na'> | null; docs_synced_at?: string | null;
 };
 
 export type BillingItem = {

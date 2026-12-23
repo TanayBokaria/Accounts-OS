@@ -25,7 +25,8 @@ export default function MemberForm({ member, canWrite, ledgers = [] }: { member:
   const gOk = !g || g === 'URP' || gstinValid(g);
 
   return (
-    <form className="card" data-unsaved={String(JSON.stringify(f) !== first && !msg?.ok)} onSubmit={e => { e.preventDefault(); start(async () => { const r = await saveMemberAction(f); if (r) { setMsg(r.ok ? { ok: true, text: r.msg || 'Saved' } : { ok: false, text: r.error }); if (r.ok) router.refresh(); } }); }}>
+    <form className="card" data-unsaved={String(JSON.stringify(f) !== first && !msg?.ok)} onSubmit={e => { e.preventDefault(); start(async () => { const r = await saveMemberAction({ ...f, docs_url: f.docs_url === (JSON.parse(first) as MemberInput).docs_url && member ? undefined : f.docs_url });   // an upload may have linked the folder meanwhile
+      if (r) { setMsg(r.ok ? { ok: true, text: r.msg || 'Saved' } : { ok: false, text: r.error }); if (r.ok) router.refresh(); } }); }}>
       {msg && <div className={msg.ok ? 'ok' : 'err'}>{msg.text}</div>}
       <fieldset disabled={!canWrite || busy} style={{ border: 0, padding: 0, margin: 0 }}>
         <label className="f">Name as printed on the invoice <input value={f.name} onChange={set('name')} required /></label>
@@ -64,7 +65,7 @@ export default function MemberForm({ member, canWrite, ledgers = [] }: { member:
               {!cur && !sug && <span className="small muted">No matching ledger in Tally yet. Dinesh needs to create one before the first invoice is entered there.</span>}
             </label>);
         })()}
-        <label className="f">KYC &amp; contract folder (Google Drive link) <input value={f.docs_url} onChange={set('docs_url')} placeholder="https://drive.google.com/drive/folders/…" /></label>
+        <label className="f">KYC &amp; contract folder (Google Drive link) <input value={f.docs_url} onChange={set('docs_url')} placeholder="Filled in by the first upload" /></label>
         <label className="f">Notes <textarea rows={3} value={f.notes} onChange={set('notes')} /></label>
         {canWrite && <button className="btn primary">{busy ? 'Saving…' : member ? 'Save' : 'Add member'}</button>}
       </fieldset>

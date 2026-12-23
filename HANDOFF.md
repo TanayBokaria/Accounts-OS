@@ -17,7 +17,7 @@ Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS.
 ## Status
 | Step | State |
 |---|---|
-| Schema (migrations 0001–0015) | ✅ applied |
+| Schema (migrations 0001–0016) | ✅ applied |
 | Seed: 34 members, 38 rate lines, Dec invoices FTG/306–339 (₹10,01,534). FTG/305, 340–343 (made by Dinesh by hand) imported. Next no. FTG/344/26-27 | ✅ applied |
 | App build | ✅ passes (`npx next build`) |
 | GitHub repo + Vercel project (functions in Mumbai, bom1) + env SUPABASE_URL, SESSION_SECRET, CRON_SECRET, APP_URL | ✅ |
@@ -54,7 +54,7 @@ Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS.
 - Outsource Pro: one line of 3 seats from Jan 2027 (Dinesh, 22 Dec 2026). Done.
 
 ## Next pieces of work
-- **KYC upload to Drive (Tanay asked 23 Dec; NOT built, waits for his OK on Drive access):** upload on the member page, straight from the browser to the member's folder under `acc_entities.docs_root_url`; find or create the folder; checklist by firm type; add only, never delete. Needs a Drive scope on ftgaccounts' connection (probably full `drive`, as `drive.file` can't see folders the app didn't make) and Dinesh reconnecting. 21 of 37 members have a folder linked. Checklists as Dinesh's own emails ask for them:
+- **KYC upload to Drive (built 23 Dec, Tanay OK'd Drive access; live with that evening's build).** To switch on: enable the Google Drive API in the `accounts-os` GCP project, then Dinesh presses Reconnect in Settings and ticks all three boxes. Then try it on Nexotok (not a member in the tool yet). Upload on the member page, straight from the browser to the member's folder under `acc_entities.docs_root_url`; find or create the folder; checklist by firm type; add only, never delete. Needs a Drive scope on ftgaccounts' connection (probably full `drive`, as `drive.file` can't see folders the app didn't make) and Dinesh reconnecting. 21 of 37 members have a folder linked. Checklists as Dinesh's own emails ask for them:
   - **Private limited** (Nexotok, 21 Dec 2026): incorporation certificate; MOA and AOA; MCA master data; mobile and email of MD/CEO; PAN, TAN, GST; all directors' Aadhaar and PAN; bank details/cancelled cheque; business write-up on letterhead.
   - **Partnership/LLP** (Tri-Bee, 23 Jan 2026): partnership deed; list of partners/MCA data; registration of firm; Form A; all partners' PAN and Aadhaar; firm's PAN, TAN, GST; bank details/cancelled cheque; write-up.
   - **Proprietorship** (Lexworth, 8 Oct 2026): PAN, TAN, Aadhaar, GST; address proof, mobile and email of proprietor; bank details/cancelled cheque; write-up on letterhead attested by the proprietor.
@@ -339,4 +339,11 @@ Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS.
     - A rule no longer decides when the narration says bonus/advance/loan/refund/deposit and neither the rule nor the ledger does (`oddNote`), or when an open invoice points elsewhere.
     - Bank page: "To check" open, "Ready" and "Done" folded. Ready opens once nothing is left to check.
     - Replay Jul–Dec, 1,377 lines (`scripts/replay-hints.ts`): rules 758 right / 9 wrong (18 wrong before), invoices 58/0 on blank lines, offers about 93% right, 138 fully blank (593 before). The same months were used to tune it, so trust the scorecard over these figures. The replay ignores hand-saved rules and the bank sheet, which already fill many of these (TSB's Google Pay has a saved rule).
+  - **Member documents** (`src/lib/kyc.ts` lists and emails, `src/lib/drive.ts`, `src/app/kyc-actions.ts`, `members/[id]/documents.tsx`, migration 0016, `scripts/test-kyc.ts`).
+    - Checklist by firm type (from the name or the GSTIN's 6th character until he sets it). "Not applicable" and "All received" are ticks in `acc_members.docs_flags`. Rows in `acc_member_docs` only label files; Drive holds them.
+    - Upload goes from the browser to Drive on a one-file address; `finishUpload` counts it only after finding it in the folder. Up to 25 MB.
+    - Folder: the linked one, else the same name under `docs_root_url`, else a new one. A similar name is asked about. A linked folder outside the root is refused.
+    - Google only offers the whole Drive (`drive` scope). The limits are in `drive.ts`: it must never gain code that deletes, moves, renames or shares.
+    - Request and reminder emails are drafted; Dinesh reads, edits and presses Send. They go as new mails, not replies, because the tool can't read the mailbox.
+    - `acc_mail_connections.scopes` is null for connections made before this build, so Drive shows as not allowed until he reconnects. Sending and the sheet keep working meanwhile.
 
