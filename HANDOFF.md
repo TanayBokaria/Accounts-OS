@@ -39,13 +39,12 @@ Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS.
 ## Waiting on (23 Dec 2026)
 - **Dinesh**
   - Clear FTG 15–22 Dec (20 lines, incl. the ₹4,205 split on 19 Dec, which he must confirm again) and TSB 11–21 Dec (23 lines). The 6–14 Dec and 4 Dec imports are confirmed in Tally.
-  - Confirm SingX's January seats: set to 11 from 1 Jan (was 10), going by FTG/326 as revised 8 Dec.
+  - Dot 6's third ₹1,770 (19 Dec): ask them. Extra hour on 18 Dec → revise FTG/342 to 3 hours (₹5,310); another date → one-off invoice from Accounts OS; paid by mistake → tell Tanay.
   - What Dot 6's extra ₹1,770 on 19 Dec is for (three × ₹1,770 received, FTG/342 is ₹3,540).
 - **Tanay/Dinesh:** does Sofia Ashraf renew monthly after 15 Jan 2027? If yes, add a rate line and set her to active; she also needs an email address.
   - Look through FTG's learned rules once (Rules card on the Bank page).
 - **Dinesh:** one sample of his monthly TDS journal (which TDS Receivable ledger he uses in FY 2026-27, narration, date), so the tool can draft it. Not built until he sends it.
 - **Raja:** confirm Tally backups; block ports 9000/9001 from the LAN.
-- **Dinesh to confirm (Tanay, 23 Dec: only he can; asked in the 23 Dec email). Don't change it before he replies:** set FTG/327's register total to ₹19,185 (PDF sent, Tally and the payment all say 19,185; the register says 19,184).
 - **To check when it happens:** the first **split** voucher (19 Dec) imports as one receipt with two names; January drafts on 25 Dec (Outsource Pro = one line, 3 seats).
 
 ## Open questions
@@ -347,3 +346,4 @@ Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS.
     - Request and reminder emails are drafted; Dinesh reads, edits and presses Send. They go as new mails, not replies, because the tool can't read the mailbox.
     - `acc_mail_connections.scopes` is null for connections made before this build, so Drive shows as not allowed until he reconnects. Sending and the sheet keep working meanwhile.
   - **Live 13:00 IST** at Tanay's request (4300d5d, READY); the 18:12 build was cancelled. After it, a live Tally read worked for both companies and gave suggestions for 41 of 50 waiting lines. Pages not yet seen signed in on the live site, and Drive upload not yet tried on the real Drive.
+  - **Dinesh's reply, 12:43 IST:** FTG/327 is ₹19,185, so the register was corrected. SingX's 11th seat is at ₹7,000; January is set to 11 seats, and he checks the draft on 25 Dec. FTG/342 was 18 Dec, 4 to 6 pm (2 hours), so the third ₹1,770 is still unexplained.
