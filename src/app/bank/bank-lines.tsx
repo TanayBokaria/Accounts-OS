@@ -1,27 +1,54 @@
 'use client';
-import { useState, useTransition } from 'react';
+import { Fragment, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
-import { setLedgerAction, setSplitAction } from '@/app/actions';
+import { acceptOffersAction, setLedgerAction, setSplitAction } from '@/app/actions';
 import { dmy, inr } from '@/lib/money';
 import { suggestRuleText, type Part, type Suggested } from '@/lib/tally';
 
-type L = { id: string; date: string; description: string; utr: string; counterparty: string | null; deposit: number; withdrawal: number; ledger: string | null; source: string | null; why: string | null; vtype: string; warn: string | null; manual: string | null; split: Part[] | null; suggested: Suggested[] | null; choices: string[]; sheetName: string | null; changed: string | null; exportedAt: string | null; exportedBy: string | null };
+type L = { id: string; date: string; description: string; utr: string; counterparty: string | null; deposit: number; withdrawal: number; ledger: string | null; source: string | null; why: string | null; vtype: string; warn: string | null; manual: string | null; split: Part[] | null; suggested: Suggested[] | null; choices: string[]; sheetName: string | null; changed: string | null; offer: { ledger: string; why: string; kind: string } | null; exportedAt: string | null; exportedBy: string | null };
 
-const SRC: Record<string, string> = { manual: 'chosen', rule: 'remembered', sheet: 'bank sheet', member: 'member' };
+const SRC: Record<string, string> = { manual: 'chosen', rule: 'remembered', sheet: 'bank sheet', member: 'member', invoice: 'open invoice' };
 
 type Types = { in: string; out: string };
 
 export default function BankLines({ lines, options, canWrite, types }: { lines: L[]; options: string[]; canWrite: boolean; types: Types }) {
+  const [open, setOpen] = useState<Record<string, boolean>>({});
+  // Only what needs him is open. Once nothing does, the ready lines open for a last look before the download.
+  const check = lines.filter(l => (l.exportedAt ? !!l.changed : !l.ledger || !!l.warn)), ready = lines.filter(l => !l.exportedAt && !check.includes(l)), done = lines.filter(l => l.exportedAt && !check.includes(l));
+  const groups = [
+    { id: 'check', title: `To check: ${check.length}`, note: '', rows: check },
+    { id: 'ready', title: `Ready: ${ready.length}`, note: 'ledger filled in or chosen; these go in the download', rows: ready },
+    { id: 'done', title: `Done: ${done.length}`, note: 'downloaded, or already in Tally', rows: done },
+  ];
+  const shown = (id: string) => open[id] ?? (id === 'check' || (id === 'ready' ? !check.length : !check.length && !ready.length));
+  // Receipts with no payer name, or from new payers, that nearly always go to one ledger can be accepted together.
+  const usual = new Map<string, { id: string; ledger: string }[]>();
+  for (const l of check) if (!l.ledger && l.offer?.kind === 'usual') usual.set(l.offer.ledger, [...(usual.get(l.offer.ledger) || []), { id: l.id, ledger: l.offer.ledger }]);
+  const bulk = [...usual].filter(([, items]) => items.length > 1).map(([ledger, items]) => ({ ledger, items }));
   if (!lines.length) return <div className="card muted">No bank lines for these dates.</div>;
   return (
     <>
     <table className="t cards bank">
       <thead><tr><th>Date</th><th>Bank narration</th><th>Voucher no.</th><th className="n">In</th><th className="n">Out</th><th style={{ width: 380 }}>Tally ledger</th></tr></thead>
-      <tbody>{lines.map(l => <Row key={l.id} l={l} canWrite={canWrite} types={types} />)}</tbody>
+      {groups.map(g => g.rows.length > 0 && (
+        <Fragment key={g.id}>
+          <tbody><tr className="grp"><td colSpan={6}><div className="row"><b>{g.title}</b> <span className="small muted">{g.note}</span><div className="spacer" />
+            {g.id === 'check' && canWrite && bulk.map(b => <AcceptAll key={b.ledger} {...b} />)}
+            {g.id !== 'check' && <button className="btn sm" onClick={() => setOpen({ ...open, [g.id]: !shown(g.id) })}>{shown(g.id) ? 'Hide' : 'Show'}</button>}</div></td></tr></tbody>
+          {shown(g.id) && <tbody>{g.rows.map(l => <Row key={l.id} l={l} canWrite={canWrite} types={types} />)}</tbody>}
+        </Fragment>))}
     </table>
     <datalist id="ledgers">{options.map(o => <option key={o} value={o} />)}</datalist>
     </>
   );
+}
+
+function AcceptAll({ ledger, items }: { ledger: string; items: { id: string; ledger: string }[] }) {
+  const router = useRouter();
+  const [busy, start] = useTransition();
+  const [msg, setMsg] = useState('');
+  return <><button className="btn sm" disabled={busy} onClick={() => start(async () => { const r = await acceptOffersAction(items); setMsg(r.ok ? '' : r.error); router.refresh(); })}>{busy ? 'Saving…' : `Use ${ledger} for all ${items.length} suggested`}</button>
+    {msg && <span className="small" style={{ color: 'var(--bad)' }}>{msg}</span>}</>;
 }
 
 function Row({ l, canWrite, types }: { l: L; canWrite: boolean; types: Types }) {
@@ -33,7 +60,8 @@ function Row({ l, canWrite, types }: { l: L; canWrite: boolean; types: Types }) 
   const [vtype, setVtype] = useState(l.vtype);
   // Google Pay, cash and cheques don't say who paid: a rule on that text would send every later one to the same ledger.
   const nobody = l.deposit > 0 && /GOOGLE ?INDIA ?DIGITAL|CASH ?DEP|CHQ ?DEP/i.test(l.description);
-  const [remember, setRemember] = useState(!nobody || !!l.sheetName);
+  const [remember, setRemember] = useState(!l.offer && (!nobody || !!l.sheetName) && !l.choices.length);   // picking between known ledgers is a one-off: the tool learns repeats by itself
+  const [other, setOther] = useState(false);   // pick something else than the offer
   const [whole, setWhole] = useState(false);   // book a suggested split to one ledger instead
   const [key, setKey] = useState(suggestRuleText(l));
   const [msg, setMsg] = useState('');
@@ -41,6 +69,7 @@ function Row({ l, canWrite, types }: { l: L; canWrite: boolean; types: Types }) 
     const r = await setLedgerAction(l.id, ledger, remember ? (l.sheetName ? { text: l.sheetName, direction: 'sheet' } : { text: key, direction: l.deposit > 0 ? 'in' : 'out' }) : null, vtype !== usual ? vtype : null);
     setMsg(r.ok ? '' : r.error); if (r.ok) { setEdit(false); router.refresh(); }
   });
+  const useOffer = () => start(async () => { const r = await acceptOffersAction([{ id: l.id, ledger: l.offer!.ledger }]); setMsg(r.ok ? '' : r.error); if (r.ok) setEdit(false); router.refresh(); });
   return (
     <tr style={l.exportedAt ? { opacity: .6 } : !l.ledger ? { background: 'var(--warn-bg)' } : undefined} data-unsaved={String(edit && ledger !== (l.split ? '' : l.ledger || ''))}>
       <td className="date">{dmy(l.date)}</td>
@@ -62,6 +91,17 @@ function Row({ l, canWrite, types }: { l: L; canWrite: boolean; types: Types }) 
           // A confirmed split reopens as a split. Its names are already Tally ledgers, so there is no sheet name to remember.
           <Split l={l} parts={l.split ? l.split.map(p => ({ name: p.ledger, ledger: p.ledger, amount: p.amount })) : l.suggested!} confirmed={!!l.split} canWrite={canWrite}
             onWhole={() => setWhole(true)} onDone={() => setEdit(false)} />
+        ) : l.offer && !l.ledger && !other ? (
+          <>
+            <div><b>{l.offer.ledger}</b> <span className="pill draft">please check</span></div>
+            <div className="small muted">{l.offer.why}</div>
+            {l.sheetName && <div className="small muted">bank sheet: &quot;{l.sheetName}&quot;</div>}
+            {canWrite && <div className="row" style={{ marginTop: 4 }}>
+              <button className="btn sm primary" disabled={busy} onClick={useOffer}>{busy ? 'Saving…' : 'Use this'}</button>
+              <button className="btn sm" onClick={() => setOther(true)}>Something else</button>
+              {msg && <span className="small" style={{ color: 'var(--bad)' }}>{msg}</span>}
+            </div>}
+          </>
         ) : (
           <>
             {l.why && <div className="small muted">{l.why}</div>}

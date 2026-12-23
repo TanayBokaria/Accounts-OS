@@ -255,6 +255,9 @@ export async function learnFromTally(entityId: string) {
       added++; changes.push(`${r.key} → ${r.ledger}`);
     }
   }
+  // 4. Second opinions for the lines still waiting, with today's history.
+  const { refreshHints } = await import('./bank');
+  await refreshHints(entityId, entries.filter(e => e.vdate >= ago(RECENT_DAYS)));
   if (marked || added || updated || dropped) await audit('tally helper', 'rules.learn', 'entity', entityId, { matched: pairs.length, marked, added, updated, dropped, changes: changes.slice(0, 50) });
   return { matched: pairs.length, marked, added, updated, dropped };
 }

@@ -6,7 +6,8 @@ import { readBankSheetRows, parseSheet } from './banksync';
 import { BankTxn, compact, resolve, Resolved, Rule, SheetRow, voucherRows } from './tally';
 import { buildXlsx } from './xlsx';
 import { getEntity } from './invoices';
-import { matchLines, type Entry as TallyEntry } from './banklearn';
+import { learningPairs, matchLines, type Entry as TallyEntry } from './banklearn';
+import { hinter, type Hint } from './hints';
 import { scoreboard, suggestionOf, type Scored } from './score';
 import { addDays, todayIST } from './money';
 import type { Entity } from './billing';
@@ -57,6 +58,7 @@ export async function ingestStatement(fileName: string, text: string, actor = 'b
     if (r.error) throw new Error('bank line: ' + r.error.message);
     added += (r.data || []).length;
   }
+  if (added) await refreshHints(e.id);
   await audit(actor, 'bank.statement', 'statement', s.id, { fileName, period: [st.period_from, st.period_to], lines: st.txns.length, added, problems });
   return { entity: e.code, period: [st.period_from, st.period_to], lines: st.txns.length, added, problems };
 }
@@ -80,7 +82,7 @@ async function context(e: Ent, sheetAgeMs: number) {
 /** `sheetAgeMs`: how old a kept copy of Dinesh's sheet may be. A minute for the page; none for a download. */
 export async function loadLines(code: string, from: string, to: string, sheetAgeMs = 60e3) {
   const e = await ent(code);
-  const txns = (must(await db().from('acc_bank_txns').select('id,txn_date,line_no,description,utr,counterparty,deposit,withdrawal,balance,ledger,voucher_type,exported_at,exported_by,exported_ledger,split')
+  const txns = (must(await db().from('acc_bank_txns').select('id,txn_date,line_no,description,utr,counterparty,deposit,withdrawal,balance,ledger,voucher_type,exported_at,exported_by,exported_ledger,split,hint')
     .eq('entity_id', e.id).gte('txn_date', from).lte('txn_date', to).order('txn_date').order('line_no'), 'lines') as BankTxn[])
     .map(t => ({ ...t, deposit: Number(t.deposit), withdrawal: Number(t.withdrawal), balance: Number(t.balance) }));
   const c = await context(e, sheetAgeMs);
@@ -100,7 +102,7 @@ export async function keepSuggestions(entityId: string, ids: string[]) {
     const { code } = must(await db().from('acc_entities').select('code').eq('id', entityId).single(), 'entity') as { code: string };
     const e = await ent(code), dates = todo.map(t => t.txn_date).sort();
     // Whole days: the sheet tells same-amount payments apart by looking at the day's other lines.
-    const day = (await allRows<BankTxn>(() => db().from('acc_bank_txns').select('id,txn_date,line_no,description,utr,counterparty,deposit,withdrawal,balance').eq('entity_id', entityId).gte('txn_date', dates[0]).lte('txn_date', dates[dates.length - 1]).order('txn_date').order('line_no').order('id'), 'day lines'))
+    const day = (await allRows<BankTxn>(() => db().from('acc_bank_txns').select('id,txn_date,line_no,description,utr,counterparty,deposit,withdrawal,balance,hint').eq('entity_id', entityId).gte('txn_date', dates[0]).lte('txn_date', dates[dates.length - 1]).order('txn_date').order('line_no').order('id'), 'day lines'))
       .map(t => ({ ...t, deposit: Number(t.deposit), withdrawal: Number(t.withdrawal), balance: Number(t.balance), ledger: null, voucher_type: null, split: null, exported_at: null, exported_by: null, exported_ledger: null }));
     const c = await context(e, 10 * 60e3), want = new Set(todo.map(t => t.id)), groups = new Map<string, string[]>();
     for (const r of resolve(day, c.rules, c.sheet, c.memberLedger, c.known, { in: e.tally_receipt_type, out: e.tally_payment_type })) {
@@ -110,6 +112,50 @@ export async function keepSuggestions(entityId: string, ids: string[]) {
     for (const [k, g] of groups) must(await db().from('acc_bank_txns').update({ suggestion: JSON.parse(k) }).in('id', g).is('suggestion', null), 'keep suggestion');
     return [...groups.values()].flat().length;
   } catch (err) { console.error('scorecard:', (err as Error).message); return 0; }
+}
+
+const HINT_DAYS = 180;
+/** Second opinions for the lines still waiting (hints.ts). Run when a statement arrives and after each Tally read, not on page
+ *  views. Never stops the work it runs beside. */
+export async function refreshHints(entityId: string, entries?: TallyEntry[]) {
+  try {
+    const since = addDays(todayIST(), -HINT_DAYS);
+    const lines = (await allRows<{ id: string; txn_date: string; description: string; deposit: number; withdrawal: number; hint: Hint | null }>(() => db().from('acc_bank_txns').select('id,txn_date,description,deposit,withdrawal,hint')
+      .eq('entity_id', entityId).gte('txn_date', since).is('exported_at', null).order('txn_date').order('id'), 'waiting lines')).map(t => ({ ...t, deposit: Number(t.deposit), withdrawal: Number(t.withdrawal) }));
+    if (!lines.length) return 0;
+    const [past, ledgers, sales, register] = await Promise.all([
+      entries || allRows<TallyEntry>(() => db().from('acc_tally_bank_entries').select('guid,vdate,vtype,narration,amount_in,amount_out,ledgers,cancelled').eq('entity_id', entityId).gte('vdate', since).order('vdate').order('guid'), 'Tally bank entries'),
+      allRows<{ name: string }>(() => db().from('acc_tally_ledgers').select('name').eq('entity_id', entityId).order('name'), 'ledgers'),
+      allRows<{ number: string | null; vdate: string; party: string | null; total: number }>(() => db().from('acc_tally_vouchers').select('guid,number,vdate,party,total').eq('entity_id', entityId).eq('vtype', 'Sales').eq('cancelled', false).gte('vdate', since).order('vdate').order('guid'), 'Tally sales'),
+      allRows<{ number: string | null; invoice_date: string; total: number; acc_members: { tally_ledger: string | null } | null }>(() => db().from('acc_invoices').select('id,number,invoice_date,total,acc_members(tally_ledger)').eq('entity_id', entityId).eq('status', 'sent').gte('invoice_date', since).order('id'), 'sent invoices'),
+    ]);
+    // Tally first; an invoice sent from here that Tally doesn't have yet counts too.
+    const all = sales.filter(s => s.party).map(s => ({ number: s.number || '', date: s.vdate, party: s.party!, total: Number(s.total) })), have = new Set(all.map(s => s.number));
+    for (const i of register) if (i.number && !have.has(i.number) && i.acc_members?.tally_ledger) all.push({ number: i.number, date: i.invoice_date, party: i.acc_members.tally_ledger, total: Number(i.total) });
+    const hint = hinter(learningPairs(past, [], since).map(p => ({ date: p.t.txn_date, dir: p.dir, description: p.t.description, amount: p.t.deposit || p.t.withdrawal, ledgers: p.e.ledgers.map(l => l.ledger) })), ledgers.map(l => l.name), all);
+    const groups = new Map<string, string[]>(), key = (h: Hint | null) => (h ? JSON.stringify([h.kind, h.ledger, h.choices || null, h.why]) : '');
+    const value = new Map<string, Hint | null>();
+    for (const l of lines) { const h = hint(l), k = key(h); if (k === key(l.hint)) continue; value.set(k, h); groups.set(k, [...(groups.get(k) || []), l.id]); }
+    for (const [k, ids] of groups) for (let i = 0; i < ids.length; i += 200) must(await db().from('acc_bank_txns').update({ hint: value.get(k) }).in('id', ids.slice(i, i + 200)), 'hint');
+    return [...groups.values()].flat().length;
+  } catch (err) { console.error('hints:', (err as Error).message); return 0; }
+}
+
+/** Dinesh accepts what the page offered. Each line must still be waiting and still be offered that same ledger. */
+export async function acceptOffers(items: { id: string; ledger: string }[], actor: string) {
+  if (!items.length || items.length > 200) throw new Error('Nothing to accept');
+  const want = new Map(items.map(i => [i.id, i.ledger]));
+  const rows = must(await db().from('acc_bank_txns').select('id,entity_id,hint').in('id', [...want.keys()]).is('ledger', null).is('split', null).is('exported_at', null), 'offers') as { id: string; entity_id: string; hint: Hint | null }[];
+  const ok = rows.filter(r => r.hint?.ledger && r.hint.ledger === want.get(r.id));
+  const groups = new Map<string, { entity: string; ledger: string; ids: string[] }>();
+  for (const r of ok) { const k = `${r.entity_id}|${r.hint!.ledger}`, g = groups.get(k) || { entity: r.entity_id, ledger: r.hint!.ledger!, ids: [] }; g.ids.push(r.id); groups.set(k, g); }
+  for (const g of groups.values()) {
+    await keepSuggestions(g.entity, g.ids);
+    must(await db().from('acc_bank_txns').update({ ledger: g.ledger }).in('id', g.ids).is('ledger', null).is('split', null).is('exported_at', null), 'accept');
+    await audit(actor, 'tally.accept', 'entity', g.entity, { ledger: g.ledger, lines: g.ids });
+  }
+  if (!ok.length) throw new Error('This changed since the page was opened. Reload and look again');
+  return ok.length;
 }
 
 export async function loadScore(code: string) {

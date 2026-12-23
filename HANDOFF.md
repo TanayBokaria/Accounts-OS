@@ -17,7 +17,7 @@ Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS.
 ## Status
 | Step | State |
 |---|---|
-| Schema (migrations 0001–0014) | ✅ applied |
+| Schema (migrations 0001–0015) | ✅ applied |
 | Seed: 34 members, 38 rate lines, Dec invoices FTG/306–339 (₹10,01,534). FTG/305, 340–343 (made by Dinesh by hand) imported. Next no. FTG/344/26-27 | ✅ applied |
 | App build | ✅ passes (`npx next build`) |
 | GitHub repo + Vercel project (functions in Mumbai, bom1) + env SUPABASE_URL, SESSION_SECRET, CRON_SECRET, APP_URL | ✅ |
@@ -43,6 +43,7 @@ Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS.
   - What Dot 6's extra ₹1,770 on 19 Dec is for (three × ₹1,770 received, FTG/342 is ₹3,540).
 - **Tanay/Dinesh:** does Sofia Ashraf renew monthly after 15 Jan 2027? If yes, add a rate line and set her to active; she also needs an email address.
   - Look through FTG's learned rules once (Rules card on the Bank page).
+- **Dinesh:** one sample of his monthly TDS journal (which TDS Receivable ledger he uses in FY 2026-27, narration, date), so the tool can draft it. Not built until he sends it.
 - **Raja:** confirm Tally backups; block ports 9000/9001 from the LAN.
 - **Dinesh to confirm (Tanay, 23 Dec: only he can; asked in the 23 Dec email). Don't change it before he replies:** set FTG/327's register total to ₹19,185 (PDF sent, Tally and the payment all say 19,185; the register says 19,184).
 - **To check when it happens:** the first **split** voucher (19 Dec) imports as one receipt with two names; January drafts on 25 Dec (Outsource Pro = one line, 3 seats).
@@ -327,3 +328,10 @@ Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS.
   - **Scorecard** (`src/lib/score.ts`, card on the Bank page, migration 0014). `keepSuggestions()` stores the tool's own suggestion once, before a choice, download or Tally match; `learnFromTally` stores what Tally ended up with (`final_ledger`, `final_vtype`) and follows later corrections. Blank when the tool had no single answer. Entries typed straight into Tally are counted apart, as the fairer test. Counting starts with the 23 Dec evening build.
   - Replay of July–December with the strongest learned rules (5+ uses, all one ledger): 12 of 516 wrong, 11 of them a known person paid for a new reason.
   - **FTG/326 (SingX)** corrected in the register, 82,600 → 87,397: Dinesh had sent a second revision on 8 Dec with an 11th seat from 14 Dec. Payment now shows TDS 7,407. Rate from 1 Jan set to 11 seats.
+  - **Fewer blanks, exceptions first** (Tanay approved items 1–3; goes live with the 23 Dec evening build). Still download and import; nothing writes to Tally.
+    - `src/lib/hints.ts`: a second opinion for waiting lines, stored in `acc_bank_txns.hint` (migration 0015) by `refreshHints()` when a statement arrives and after each Tally read, so page views cost nothing extra.
+    - Kind `invoice` (amount fits an open invoice in full or less TDS, and the payer's name is in the narration) fills the line in. All other kinds are only offered: he presses "Use this" (`acceptOffers`), or accepts a "usual" group together. Offers are never downloaded unaccepted.
+    - A rule no longer decides when the narration says bonus/advance/loan/refund/deposit and neither the rule nor the ledger does (`oddNote`), or when an open invoice points elsewhere.
+    - Bank page: "To check" open, "Ready" and "Done" folded. Ready opens once nothing is left to check.
+    - Replay Jul–Dec, 1,377 lines (`scripts/replay-hints.ts`): rules 758 right / 9 wrong (18 wrong before), invoices 58/0 on blank lines, offers about 93% right, 138 fully blank (593 before). The same months were used to tune it, so trust the scorecard over these figures. The replay ignores hand-saved rules and the bank sheet, which already fill many of these (TSB's Google Pay has a saved rule).
+

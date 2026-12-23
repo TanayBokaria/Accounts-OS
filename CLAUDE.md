@@ -18,7 +18,7 @@ Bokaria Group accounts portal. First module: **Find The Gap (Antispot coworking)
 - A sent invoice can be **revised under the same number** only until the 11th of the next month (before GSTR-1) and is re-sent as a reply in the same Gmail thread; after that, credit note.
 - Amount in words must match Dinesh's style ("Rupees thirty three thousand and forty only").
 - Supabase returns at most 1,000 rows per request: any list that can grow past that (ledgers, vouchers, invoices, payments, bank lines) must be read with `allRows()` from `src/lib/db.ts`.
-- **Bank → Tally:** match bank lines to Tally vouchers by the bank reference, never by amount and date alone when both have one (`matchLines`). Never put a line that Tally already has, or a ledger name Tally doesn't have, in the download. Never change a rule someone saved by hand, and never learn from Google Pay, cash or cheque lines. Splits and conflicts are Dinesh's to confirm.
+- **Bank → Tally:** match bank lines to Tally vouchers by the bank reference, never by amount and date alone when both have one (`matchLines`). Never put a line that Tally already has, or a ledger name Tally doesn't have, in the download. Never change a rule someone saved by hand, and never learn from Google Pay, cash or cheque lines. Hints (`hints.ts`) may offer a ledger for those, but only an open invoice matching amount and name may fill a line in; every other hint waits for Dinesh's click. Splits and conflicts are Dinesh's to confirm.
 - The Tally helper is **read only** until Tanay approves stage 2 and Raja confirms backups.
 - Every change goes through `src/lib/invoices.ts` or `src/app/actions.ts` and writes `acc_audit_log`.
 

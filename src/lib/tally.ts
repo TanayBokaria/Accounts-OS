@@ -1,20 +1,21 @@
 // Gives each bank line a Tally ledger and turns lines into TallyPrime's "Accounting Voucher" import sheet
 // (the format Dinesh uses for bulk upload: two rows per voucher — party ledger, then the bank ledger).
 import type { Cell } from './xlsx';
+import { oddNote, type Hint } from './hints';
 import { matchSheet, notFilledIn, type SheetRow } from './sheetmatch';
 export type { SheetRow };
 
 export type BankTxn = {
   id: string; txn_date: string; line_no: number; description: string; utr: string | null; counterparty: string | null;
   deposit: number; withdrawal: number; balance: number; ledger: string | null; voucher_type: string | null;
-  exported_at: string | null; exported_by: string | null; exported_ledger: string | null; split?: Part[] | null;
+  exported_at: string | null; exported_by: string | null; exported_ledger: string | null; split?: Part[] | null; hint?: Hint | null;
 };
 export type Rule = { id: string; match_text: string; direction: 'in' | 'out' | 'any' | 'sheet'; ledger: string; voucher_type: string | null };
 export type Part = { ledger: string; amount: number };
 /** A split read from the bank sheet, waiting for Dinesh to confirm; `ledger` is null when the name isn't a Tally ledger. */
 export type Suggested = { name: string; amount: number; ledger: string | null; deposit?: boolean };
-export type Resolved = BankTxn & { useLedger: string | null; source: 'manual' | 'rule' | 'sheet' | 'member' | null; why: string | null; vtype: string; voucherNo: string; warn: string | null;
-  suggested: Suggested[] | null; choices: string[]; sheetName: string | null; changed: string | null };
+export type Resolved = BankTxn & { useLedger: string | null; source: 'manual' | 'rule' | 'sheet' | 'member' | 'invoice' | null; why: string | null; vtype: string; voucherNo: string; warn: string | null;
+  suggested: Suggested[] | null; choices: string[]; sheetName: string | null; changed: string | null; offer: { ledger: string; why: string; kind: Hint['kind'] } | null };
 
 export const compact = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]/g, '');
 
@@ -36,7 +37,9 @@ export const voucherNo = (t: Pick<BankTxn, 'utr' | 'txn_date' | 'line_no'>) => t
  *  1. what Dinesh picked or confirmed for this line;
  *  2. a remembered rule and, for money in, the Bank Recd sheet. If both name a Tally ledger and they differ, both are
  *     offered and he picks. Where the bank doesn't say who paid (Google Pay, cash, cheque) the sheet alone decides;
- *  otherwise left for him: names Tally doesn't know, security deposits, splits, same-amount payments that can't be told apart.
+ *  3. an open invoice that fits the amount and the payer's name (hints.ts). If a rule disagrees, both are offered.
+ *  A rule doesn't decide when the narration gives a reason it doesn't know (a bonus to someone usually paid salary).
+ *  otherwise left for him, with an `offer` to accept in one click where there is good reason for one: names Tally doesn't know, security deposits, splits, same-amount payments that can't be told apart.
  */
 export function resolve(txns: BankTxn[], rules: Rule[], sheet: SheetRow[], memberLedger: (sheetName: string) => string | null, known: Set<string>,
   types: { in: string; out: string } = { in: 'Bank Receipt', out: 'Bank Payment' }): Resolved[] {
@@ -51,7 +54,7 @@ export function resolve(txns: BankTxn[], rules: Rule[], sheet: SheetRow[], membe
   return txns.map(t => {
     const dir = t.deposit > 0 ? 'in' : 'out', c = compact(t.description);
     let useLedger: string | null = null, source: Resolved['source'] = null, why: string | null = null, ruleType: string | null = null;
-    let suggested: Suggested[] | null = null, choices: string[] = [], sheetName: string | null = null, changed: string | null = null;
+    let suggested: Suggested[] | null = null, choices: string[] = [], sheetName: string | null = null, changed: string | null = null, offer: Resolved['offer'] = null;
     const hit = hits.get(t.id) || null;
     const nameLedger = (n: string) => real(memberLedger(n) || n);
     if (t.split?.length) { useLedger = t.split.map(p => p.ledger).join(' + '); source = 'manual'; }
@@ -82,6 +85,18 @@ export function resolve(txns: BankTxn[], rules: Rule[], sheet: SheetRow[], membe
         choices = [...new Set(hit.names.map(nameLedger).filter((x: string | null): x is string => !!x))] as string[];
         why = `more than one ₹${t.deposit.toLocaleString('en-IN')} in the bank sheet that day: ${hit.names.join(', ')}`;
       }
+      // The second opinion worked out from Tally's history and open invoices.
+      const h = t.hint || null, hl = h?.ledger ? real(h.ledger) : null, hc = (h?.choices || []).map(real).filter((x): x is string => !!x);
+      if (useLedger && source === 'rule') {
+        const odd = hit?.kind === 'one' ? null : oddNote(t.description, r!.match_text, useLedger);
+        if (h?.kind === 'invoice' && hl && compact(hl) !== compact(useLedger)) { choices = [useLedger, hl]; why = `rule "${r!.match_text}" says ${useLedger}; ${h.why} of ${hl}`; clear(); }
+        else if (odd) { choices = [...new Set([useLedger, ...hc])]; why = `usually ${useLedger}, but this one says ${odd}`; clear(); }
+      } else if (!useLedger && !suggested && !choices.length && h && !(hit?.kind === 'one' && hit.row.deposit)) {
+        const sheetSays = hit?.kind === 'one' && !notFilledIn(hit.row.particulars);
+        if (h.kind === 'invoice' && hl && !sheetSays) { useLedger = hl; source = 'invoice'; why = h.why; }
+        else if (hl && !(sheetSays && h.kind !== 'invoice')) offer = { ledger: hl, why: h.why, kind: h.kind };
+        else if (hc.length) { choices = hc; why = why || h.why; }
+      }
     }
     // The sheet was edited after this line was settled: say so, never change it.
     const settled = t.exported_at ? t.exported_ledger : t.split?.length ? useLedger : null;
@@ -95,7 +110,7 @@ export function resolve(txns: BankTxn[], rules: Rule[], sheet: SheetRow[], membe
     const vtype = t.voucher_type || ruleType || (dir === 'in' ? types.in : types.out);  // each Tally company names these its own way
     const names = t.split?.length ? t.split.map(p => p.ledger) : useLedger ? [useLedger] : [];
     const warn = known.size && names.some(n => !known.has(n)) ? 'Not in the Tally ledger list — check spelling or create it in Tally first' : null;
-    return { ...t, useLedger, source, why, vtype, voucherNo: voucherNo(t), warn, suggested, choices, sheetName, changed };
+    return { ...t, useLedger, source, why, vtype, voucherNo: voucherNo(t), warn, suggested, choices, sheetName, changed, offer };
   });
 }
 

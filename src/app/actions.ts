@@ -224,6 +224,12 @@ export async function setSplitAction(id: string, parts: { name: string; ledger: 
   return wrap(async () => { const { setSplit } = await import('@/lib/bank'); await setSplit(id, parts, u.email); return 'Saved'; });
 }
 
+/** Use the ledger the page offered, for one line or a group. */
+export async function acceptOffersAction(items: { id: string; ledger: string }[]): Promise<Result> {
+  const u = await requireUser(true);
+  return wrap(async () => { const { acceptOffers } = await import('@/lib/bank'); const n = await acceptOffers(items, u.email); return `${n} saved`; });
+}
+
 /** A failed Tally import: downloaded lines that aren't in Tally go back to pending. */
 export async function putBackAction(code: string): Promise<Result> {
   const u = await requireUser(true);

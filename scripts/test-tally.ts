@@ -1,5 +1,6 @@
 // Tally XML: requests stay read-only, and answers in the shapes TallyPrime sends parse correctly.
 import { amount, balancesRequest, bankVouchersRequest, parseBankEntries, companiesRequest, esc, invoiceNo, ledgersRequest, parseVouchers, requestRange, salesRequest, matchCompany, parseCompanies, parseLedgers, tallyError, unesc } from '../src/lib/tallyxml';
+import { hinter } from '../src/lib/hints';
 import { scoreboard, suggestionOf, verdict } from '../src/lib/score';
 import { resolve, ruleMatches, compact, voucherRows } from '../src/lib/tally';
 
@@ -172,6 +173,32 @@ eq('bank request: Export only, bank-type vouchers', /<TALLYREQUEST>Export<\/TALL
   eq('suggestion from a rule', suggestionOf(resolve([base], rule, [], () => null, kn)[0]), { ledger: 'A Ltd', source: 'rule', rule: 'A LTD', vtype: 'Bank Receipt' });
   const sp = (n: string) => suggestionOf(resolve([base], [], [{ date: '2026-12-19', amount: 100, particulars: 'A Ltd' }, { date: '2026-12-19', amount: 200, particulars: n }], () => null, kn)[0]);
   eq('split suggestion: all parts known, or blank', [sp('B Ltd').ledger, sp('Nobody').ledger], ['A Ltd + B Ltd', null]);
+}
+
+{ // Second opinions (hints.ts) and how the page uses them
+  const P = (date: string, dir: 'in' | 'out', description: string, amount: number, ...ledgers: string[]) => ({ date, dir, description, amount, ledgers });
+  const L = (description: string, amt: number, more = {}) => ({ id: 'x', txn_date: '2026-12-10', line_no: 1, description, utr: null, counterparty: null, deposit: amt > 0 ? amt : 0, withdrawal: amt < 0 ? -amt : 0, balance: 0, ledger: null, voucher_type: null, exported_at: null, exported_by: null, exported_ledger: null, ...more });
+  const G = 'IMPS/GOOGLEINDIADIGITALSERVICESPRIVATELIMITEDNODA/XXX2063/RRN:1/AXIS BANK', kn = ['SINGX PVT LTD', 'Kesar Mewa', 'Magesh Salary', 'Bonus Paid', 'Walk-in', 'Zed Traders', 'Security Deposit - Zed Traders'];
+  const sales = [{ number: '1', date: '2026-12-01', party: 'SINGX PVT LTD', total: 87397 }];
+  const h = hinter([P('2026-11-01', 'out', 'IMPS/NA/XX1/RRN:1/2/CANARA BANK/MAGESH R/Salary', 100, 'Magesh Salary'), ...Array.from({ length: 25 }, (_, i) => P('2026-11-02', 'in', G, 10 + i, 'Walk-in'))], kn, sales);
+  eq('invoice less TDS + name', [h(L('NEFT Cr-X-SINGX CROSS BORDER-Y-1', 79990))?.kind, h(L('NEFT Cr-X-SINGX CROSS BORDER-Y-1', 79990))?.ledger], ['invoice', 'SINGX PVT LTD']);
+  eq('invoice amount, other name: nothing', h(L('NEFT Cr-X-ACME WIDGETS-Y-1', 87397)), null);
+  const paid = hinter([P('2026-12-05', 'in', 'NEFT Cr-X-SINGX CROSS BORDER-Y-1', 87397, 'SINGX PVT LTD')], kn, sales);
+  eq('invoice already paid is not open', paid(L('NEFT Cr-X-SINGX CROSS BORDER-Y-1', 87397))?.kind, 'payee');
+  eq('no payer name: the usual ledger', [h(L(G, 5))?.kind, h(L(G, 5))?.ledger], ['usual', 'Walk-in']);
+  eq('paid before', h(L('IMPS/NA/XX1/RRN:9/2/CANARA BANK/MAGESH R/Salary', -5))?.ledger, 'Magesh Salary');
+  eq('bonus to a salaried person is not assumed', [h(L('IMPS/NA/XX1/RRN:9/2/CANARA BANK/MAGESH R/Bonus', -5))?.ledger, h(L('IMPS/NA/XX1/RRN:9/2/CANARA BANK/MAGESH R/Bonus', -5))?.choices], [null, ['Magesh Salary']]);
+  eq('two ledgers of that name: both offered', h(L('IMPS/NA/XX1/RRN:9/2/CANARA BANK/ZED TRADERS/x', -5))?.choices, ['Zed Traders', 'Security Deposit - Zed Traders']);
+  const rule = [{ id: 'r', match_text: 'MAGESH R', direction: 'any' as const, ledger: 'Magesh Salary', voucher_type: null }], known = new Set(kn);
+  const go = (l: any, rules: any[] = [], sheet: any[] = []) => { const r = resolve([l], rules, sheet, () => null, known)[0]; return [r.useLedger, r.source, r.offer?.ledger || null, r.choices.length]; };
+  eq('rule + unexplained bonus: he picks', go(L('IMPS/NA/MAGESH R/Bonus', -5), rule), [null, null, null, 1]);
+  eq('rule, plain salary: filled', go(L('IMPS/NA/MAGESH R/Salary', -5), rule), ['Magesh Salary', 'rule', null, 0]);
+  const inv = { kind: 'invoice', ledger: 'SINGX PVT LTD', why: 'amount fits invoice 1' }, us = { kind: 'usual', ledger: 'Walk-in', why: 'x' };
+  eq('invoice fills the line', go(L('NEFT', 5, { hint: inv })), ['SINGX PVT LTD', 'invoice', null, 0]);
+  eq('invoice against a rule: he picks', go(L('MAGESH R', 5, { hint: inv }), rule), [null, null, null, 2]);
+  eq('the rest is only offered, never used', go(L(G, 5, { hint: us })), [null, null, 'Walk-in', 0]);
+  eq('the bank sheet goes first', go(L(G, 5, { hint: us }), [], [{ date: '2026-12-10', amount: 5, particulars: 'Kesar Mewa' }]), ['Kesar Mewa', 'sheet', null, 0]);
+  eq('a ledger Tally dropped is not offered', go(L(G, 5, { hint: { ...us, ledger: 'Gone' } })), [null, null, null, 0]);
 }
 
 if (fail) { console.log(`\n${fail} failed`); process.exit(1); }

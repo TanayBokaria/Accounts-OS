@@ -44,7 +44,7 @@ export default async function BankView({ code, base, sp }: { code: string; base:
         <div className="spacer" />
         <span className="small muted">{lines.length} lines · in ₹{inr(sum('deposit'))} · out ₹{inr(sum('withdrawal'))}</span>
         {u.role !== 'viewer' && (missing.length
-          ? <span className="btn gold" style={{ opacity: .5, cursor: 'not-allowed' }} title="Choose the missing ledgers first">Download Tally file ({missing.length} need a ledger)</span>
+          ? <span className="btn gold" style={{ opacity: .5, cursor: 'not-allowed' }} title="Settle the lines under “To check” first">Download Tally file ({missing.length} to check first)</span>
           : badNames.length
           ? <span className="btn gold" style={{ opacity: .5, cursor: 'not-allowed' }} title="Tally would reject these names">Download Tally file ({badNames.length} name{badNames.length > 1 ? 's' : ''} not in Tally)</span>
           : unexported.length
@@ -59,7 +59,7 @@ export default async function BankView({ code, base, sp }: { code: string; base:
       {breaks.map((b, i) => <div key={i} className="err">{b}</div>)}
       {sheetError && <div className="note small">Could not read the Bank Recd sheet for names ({sheetError}). Ledgers from the sheet won&apos;t be filled in until that works.</div>}
       {lines.length > 0 && <p className="small muted">{unexported.length} to enter in Tally · {inTally} already in Tally · {lines.length - unexported.length - inTally} downloaded before. The download has only the first group. {checked ? `Checked against Tally ${new Date(checked).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' })}.` : 'Not checked against Tally yet.'}{old ? ' A fresh check has been asked for; if you entered something in Tally by hand today, reload this page in about 4 minutes before downloading.' : ''}</p>}
-      <BankLines lines={lines.map(l => ({ id: l.id, date: l.txn_date, description: l.description, utr: l.voucherNo, counterparty: l.counterparty, deposit: l.deposit, withdrawal: l.withdrawal, ledger: l.useLedger, source: l.source, why: l.why, vtype: l.vtype, warn: l.warn, manual: l.ledger, split: l.split || null, suggested: l.suggested, choices: l.choices, sheetName: l.sheetName, changed: l.changed, exportedAt: l.exported_at, exportedBy: l.exported_by }))}
+      <BankLines lines={lines.map(l => ({ id: l.id, date: l.txn_date, description: l.description, utr: l.voucherNo, counterparty: l.counterparty, deposit: l.deposit, withdrawal: l.withdrawal, ledger: l.useLedger, source: l.source, why: l.why, vtype: l.vtype, warn: l.warn, manual: l.ledger, split: l.split || null, suggested: l.suggested, choices: l.choices, sheetName: l.sheetName, changed: l.changed, offer: l.offer, exportedAt: l.exported_at, exportedBy: l.exported_by }))}
         options={[...new Set([...knownLedgers, ...ruleLedgers])]} canWrite={u.role !== 'viewer'} types={{ in: entity.receipt, out: entity.payment }} />
       <Rules rules={rules.map(r => ({ id: r.id, match_text: r.match_text, direction: r.direction, ledger: r.ledger, voucher_type: r.voucher_type, created_by: r.created_by }))} canWrite={u.role !== 'viewer'} />
       <Score s={score} />
