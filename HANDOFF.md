@@ -22,7 +22,7 @@ Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS.
 | App build | ✅ passes (`npx next build`) |
 | GitHub repo + Vercel project (functions in Mumbai, bom1) + env SUPABASE_URL, SESSION_SECRET, CRON_SECRET, APP_URL | ✅ |
 | `SUPABASE_SERVICE_ROLE_KEY` in Vercel | ✅ Tanay pasted |
-| Google OAuth client: GCP project `accounts-os` in intermode.in, Internal, Gmail API on, scopes openid/email/gmail.send; `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` in Vercel | ✅ Google accepts client + redirect |
+| Google OAuth client: GCP project `accounts-os` (number 789071900727) in intermode.in, owned by **admin@intermode.in**, Internal, Gmail API on, Drive API on (23 Dec), scopes openid/email/gmail.send; `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` in Vercel | ✅ Google accepts client + redirect |
 | Live smoke test (all pages, PDF, CSV) with a 10-minute viewer test session | ✅ 7 Dec |
 | Dinesh signs in and connects ftgaccounts in Settings (Gmail send + Sheets read-only) | ✅ 8 Dec 17:42 |
 | Bank receipts sync from the "Bank Recd" sheet (on page open if older than 10 min, daily cron 11:00 IST, Sync now button) | ✅ built; starts once ftgaccounts is connected |
