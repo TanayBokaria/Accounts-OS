@@ -6,7 +6,7 @@
 import { compact } from './tally';
 import { counterpartyOf, payerKey } from './statement';
 
-export type Hint = { kind: 'invoice' | 'payee' | 'name' | 'amount' | 'usual'; ledger: string | null; choices?: string[]; why: string };
+export type Hint = { kind: 'invoice' | 'payee' | 'name' | 'amount' | 'usual' | 'mail'; ledger: string | null; choices?: string[]; why: string };
 export type Past = { date: string; dir: 'in' | 'out'; description: string; amount: number; ledgers: string[] };
 export type Sale = { number: string; date: string; party: string; total: number };
 type Line = { txn_date: string; description: string; deposit: number; withdrawal: number };

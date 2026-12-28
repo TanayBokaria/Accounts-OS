@@ -2,7 +2,7 @@
 
 Keep this file current. Anyone (person or Claude session) picking up the work starts here, then reads `CLAUDE.md` for the rules.
 
-_Last updated: 23 Dec 2026_
+_Last updated: 28 Dec 2026_
 
 ## What this is
 Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS. It replaces Dinesh's AutoCrat mail-merge and the invoices he types by hand. Dinesh approves every invoice before it goes out (Tanay's rule).
@@ -17,7 +17,7 @@ Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS.
 ## Status
 | Step | State |
 |---|---|
-| Schema (migrations 0001–0016) | ✅ applied |
+| Schema (migrations 0001–0017) | ✅ applied |
 | Seed: 34 members, 38 rate lines, Dec invoices FTG/306–339 (₹10,01,534). FTG/305, 340–343 (made by Dinesh by hand) imported. Next no. FTG/344/26-27 | ✅ applied |
 | App build | ✅ passes (`npx next build`) |
 | GitHub repo + Vercel project (functions in Mumbai, bom1) + env SUPABASE_URL, SESSION_SECRET, CRON_SECRET, APP_URL | ✅ |
@@ -350,3 +350,9 @@ Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS.
   - **Tally backups (Raja, via Tanay, 23 Dec):** automatic, to the server, morning and evening. Still to confirm before any write to Tally: that a restore works, that both companies are included, where the copies sit (Tally's live data is on the server too, per Dinesh 21 Dec) and how long they are kept.
   - **TSB's ledger list wiped, 16:03 IST.** Dinesh pasted one new ledger ("SBI General Insurance") into "Update list", which replaced the whole list. Tally was untouched; all 424 came back from Tally at 16:09. Fix (live 23 Dec about 16:15, second build of the day, approved by Tanay): a Tally-linked business has no paste box; "Get new ledgers from Tally" asks at once, and opening the Bank page asks if the last ask is over 15 min old (`readLedgersNow`); the server refuses a paste once Tally has sent a list.
   - FTG 15–22 Dec imported (20 of 20 in Tally), including the first split (₹4,205, both names). TSB 11–22 Dec in progress.
+- **28 Dec 2026: payments explained in Tanay's mails (`src/lib/mailpay.ts`, migration 0017).** Tanay asked why the ₹25,000 Google Pay credit of 27 Dec was left to Dinesh ("possible: Nova Graphics") when his mail of 26 Dec explained it (Panacea Valley Consulting, conference room advance, 13–19 Feb).
+  - **How:** the answer to a posted FTG statement carries `mail: { after, amounts, read }` while a receipt with a hidden payer (Google Pay, cash, cheque) from the last 10 days has no answer. n8n (`LjP2DsxkXJ5XJi5v`, group "Payments in Tanay's mails") then reads only mails sent from tanay@findthegap.in to ftgaccounts (query fixed in n8n; the app can't widen it), takes the payment facts out of text and receipt pictures/PDFs with Gemini (`gemini-flash-lite-latest`), and posts them to `/api/bank/statement?action=mail`. Only facts are stored (`acc_mail_payments`), one row per mail, so none is read twice.
+  - **Matching:** same amount, bank line 0–4 days after the payment date; nearest line only; two of the same amount on one day or two payers → choices, not an offer. Deposits go only to deposit ledgers. Shown as "please check" (hint kind `mail`); never filled in. A payer named in the bank sheet still wins. The Google Pay reference differs from the bank's RRN, so it can't be used.
+  - A mail sent after the statement is picked up with the next morning's statement.
+  - **Bank sheet's "Possible:" guesses** (n8n "Match Row Formatting"): a name is kept only when the amount equals the usual amount, or that less 10/2/1% TDS. Live 28 Dec.
+  - App part: pushed 28 Dec with `[skip deploy]`; goes live with that evening's build. Tests: `scripts/test-mailpay.ts`.

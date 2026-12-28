@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { ingestStatement } from '@/lib/bank';
+import { ingestStatement, saveMailPayments } from '@/lib/bank';
 import { audit, db, must } from '@/lib/db';
 import { getEntity } from '@/lib/invoices';
 
@@ -12,6 +12,8 @@ export const runtime = 'nodejs';
 //                          (Dinesh's "List of Ledgers" export).
 //  POST ?action=payers     { entity? } — learns payer names from rows Dinesh named in the Bank Recd sheet and returns
 //                          all of them; the morning automation calls this before it fills in the sheet.
+//  POST ?action=mail       { entity, mails: [{ id, sentOn, subject, payments }] } — payments n8n found in Tanay's mails to Dinesh, sent
+//                          when the statement's answer asked for them ("mail").
 export async function POST(req: NextRequest) {
   const token = process.env.BANK_INGEST_TOKEN;
   if (!token || req.headers.get('x-ingest-token') !== token) return NextResponse.json({ error: 'unauthorised' }, { status: 401 });
@@ -19,6 +21,7 @@ export async function POST(req: NextRequest) {
   try {
     if (req.nextUrl.searchParams.get('action') === 'ledgers') return NextResponse.json(await loadLedgers(body));
     if (req.nextUrl.searchParams.get('action') === 'payers') { const { learnPayers } = await import('@/lib/learn'); return NextResponse.json(await learnPayers(String((body as { entity?: string } | null)?.entity || 'FTG').toUpperCase())); }
+    if (req.nextUrl.searchParams.get('action') === 'mail') { const m = body as { entity?: string; mails?: [] } | null; return NextResponse.json(await saveMailPayments(String(m?.entity || '').toUpperCase(), Array.isArray(m?.mails) ? m.mails : [])); }
     const b = body as { fileName?: string; text?: string; entity?: string } | null;
     if (!b?.text || !b.fileName) return NextResponse.json({ error: 'fileName and text are required' }, { status: 400 });
     return NextResponse.json(await ingestStatement(b.fileName, b.text, 'bank automation', b.entity));

@@ -95,7 +95,8 @@ export function resolve(txns: BankTxn[], rules: Rule[], sheet: SheetRow[], membe
         const sheetSays = hit?.kind === 'one' && !notFilledIn(hit.row.particulars);
         if (h.kind === 'invoice' && hl && !sheetSays) { useLedger = hl; source = 'invoice'; why = h.why; }
         else if (hl && !(sheetSays && h.kind !== 'invoice')) offer = { ledger: hl, why: h.why, kind: h.kind };
-        else if (hc.length) { choices = hc; why = why || h.why; }
+        else if (hc.length) { choices = hc; why = h.kind === 'mail' ? h.why : why || h.why; }
+        else if (h.kind === 'mail') why = h.why;   // Tanay's mail says who paid, but Tally has no such ledger yet
       }
     }
     // The sheet was edited after this line was settled: say so, never change it.

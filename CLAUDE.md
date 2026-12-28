@@ -19,6 +19,7 @@ Bokaria Group accounts portal. First module: **Find The Gap (Antispot coworking)
 - Amount in words must match Dinesh's style ("Rupees thirty three thousand and forty only").
 - Supabase returns at most 1,000 rows per request: any list that can grow past that (ledgers, vouchers, invoices, payments, bank lines) must be read with `allRows()` from `src/lib/db.ts`.
 - **Bank → Tally:** match bank lines to Tally vouchers by the bank reference, never by amount and date alone when both have one (`matchLines`). Never put a line that Tally already has, or a ledger name Tally doesn't have, in the download. Never change a rule someone saved by hand, and never learn from Google Pay, cash or cheque lines. Hints (`hints.ts`) may offer a ledger for those, but only an open invoice matching amount and name may fill a line in; every other hint waits for Dinesh's click. Splits and conflicts are Dinesh's to confirm.
+- **Tanay's mails:** the bank automation may read only mails sent from tanay@findthegap.in to ftgaccounts, and only while a receipt with no payer name is waiting. Store the facts, never the mail. What it finds is only offered (`mailpay.ts`). Don't widen this without Tanay's OK.
 - **Member documents in Drive:** only add files and folders inside the member details folder (`docs_root_url`). Never write code that deletes, moves, renames or shares Drive files. Emails asking for documents go only when Dinesh presses Send.
 - The Tally helper is **read only** until Tanay approves stage 2 and Raja confirms backups.
 - Every change goes through `src/lib/invoices.ts` or `src/app/actions.ts` and writes `acc_audit_log`.
@@ -30,7 +31,7 @@ Start every session by reading `HANDOFF.md`, and update its Status and Log befor
 - `npx tsx scripts/test-lib.ts` — money/words/GSTIN/GST/proration tests + sample PDFs
 - `npx tsx scripts/seed-ftg.ts` — generates the one-time FTG import SQL (already applied 7 Dec 2026)
 
-- `npx tsx scripts/test-kyc.ts` and `scripts/test-tally.ts` — document checklists; Tally and bank matching
+- `npx tsx scripts/test-kyc.ts` and `scripts/test-tally.ts` — document checklists; Tally and bank matching; `scripts/test-mailpay.ts` — payments in Tanay's mails
 
 ## Related automations (outside this repo)
 - Bank credits: Apps Script in tanay@findthegap.in + n8n workflow fill the "Bank Recd - 26-27" sheet daily from YES Bank e-statements. Accounts OS reads that sheet (`src/lib/banksync.ts`) to mark invoices paid — the sheet stays the source of truth.

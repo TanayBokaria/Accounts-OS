@@ -7,7 +7,8 @@ import { BankTxn, compact, resolve, Resolved, Rule, SheetRow, voucherRows } from
 import { buildXlsx } from './xlsx';
 import { getEntity } from './invoices';
 import { learningPairs, matchLines, type Entry as TallyEntry } from './banklearn';
-import { hinter, type Hint } from './hints';
+import { hinter, payerHidden, type Hint } from './hints';
+import { cleanPayments, mailHints, type PayMail } from './mailpay';
 import { scoreboard, suggestionOf, type Scored } from './score';
 import { addDays, todayIST } from './money';
 import type { Entity } from './billing';
@@ -60,7 +61,36 @@ export async function ingestStatement(fileName: string, text: string, actor = 'b
   }
   if (added) await refreshHints(e.id);
   await audit(actor, 'bank.statement', 'statement', s.id, { fileName, period: [st.period_from, st.period_to], lines: st.txns.length, added, problems });
-  return { entity: e.code, period: [st.period_from, st.period_to], lines: st.txns.length, added, problems };
+  return { entity: e.code, period: [st.period_from, st.period_to], lines: st.txns.length, added, problems, mail: await mailWanted(e) };
+}
+
+const MAIL_FOR = ['FTG'], MAIL_DAYS = 10;
+/** Should n8n look through Tanay's mails to Dinesh? Only while a receipt with no payer name is waiting without an answer.
+ *  Whose mails are read is fixed in n8n; this only says from when, for which amounts, and which are already read. */
+async function mailWanted(e: Ent): Promise<{ after: string; amounts: number[]; read: string[] } | null> {
+  if (!MAIL_FOR.includes(e.code)) return null;
+  try {
+    const rows = must(await db().from('acc_bank_txns').select('txn_date,description,deposit,hint').eq('entity_id', e.id).gt('deposit', 0).gte('txn_date', addDays(todayIST(), -MAIL_DAYS))
+      .is('exported_at', null).is('ledger', null).is('split', null).order('txn_date'), 'unnamed receipts') as { txn_date: string; description: string; deposit: number; hint: Hint | null }[];
+    const open = rows.filter(r => payerHidden(r.description) && r.hint?.kind !== 'mail');
+    if (!open.length) return null;
+    const after = addDays(open[0].txn_date, -5);
+    const read = must(await db().from('acc_mail_payments').select('message_id').eq('entity_id', e.id).gte('sent_on', addDays(after, -1)), 'mails read') as { message_id: string }[];
+    return { after, amounts: [...new Set(open.map(r => Number(r.deposit)))], read: read.map(r => r.message_id) };
+  } catch (err) { console.error('mail lookup:', (err as Error).message); return null; }
+}
+
+/** What n8n read in Tanay's mails: keep the facts, then match them to the waiting lines. */
+export async function saveMailPayments(code: string, mails: { id?: string; sentOn?: string; subject?: string; payments?: unknown }[]) {
+  const e = await ent(code);
+  if (!MAIL_FOR.includes(e.code)) throw new Error(`Mails are not read for ${e.name}`);
+  const rows = mails.slice(0, 30).filter(m => /^[0-9a-f]{8,32}$/i.test(m.id || '') && /^\d{4}-\d{2}-\d{2}$/.test(m.sentOn || ''))
+    .map(m => ({ entity_id: e.id, message_id: m.id!, sent_on: m.sentOn!, subject: String(m.subject || '').slice(0, 200), payments: cleanPayments(m.payments) }));
+  if (!rows.length) return { saved: 0, payments: 0, changed: 0 };
+  must(await db().from('acc_mail_payments').upsert(rows, { onConflict: 'entity_id,message_id' }), 'mail payments');
+  const payments = rows.reduce((n, r) => n + r.payments.length, 0), changed = payments ? await refreshHints(e.id) : 0;
+  await audit('bank automation', 'bank.mail', 'entity', e.id, { mails: rows.map(r => ({ id: r.message_id, subject: r.subject, payments: r.payments.length })), changed });
+  return { saved: rows.length, payments, changed };
 }
 
 async function context(e: Ent, sheetAgeMs: number) {
@@ -133,9 +163,16 @@ export async function refreshHints(entityId: string, entries?: TallyEntry[]) {
     const all = sales.filter(s => s.party).map(s => ({ number: s.number || '', date: s.vdate, party: s.party!, total: Number(s.total) })), have = new Set(all.map(s => s.number));
     for (const i of register) if (i.number && !have.has(i.number) && i.acc_members?.tally_ledger) all.push({ number: i.number, date: i.invoice_date, party: i.acc_members.tally_ledger, total: Number(i.total) });
     const hint = hinter(learningPairs(past, [], since).map(p => ({ date: p.t.txn_date, dir: p.dir, description: p.t.description, amount: p.t.deposit || p.t.withdrawal, ledgers: p.e.ledgers.map(l => l.ledger) })), ledgers.map(l => l.name), all);
+    // A receipt with no payer name that Tanay explained by mail: his word comes before a guess from the amount.
+    const mails = must(await db().from('acc_mail_payments').select('message_id,sent_on,subject,payments').eq('entity_id', entityId).gte('sent_on', addDays(todayIST(), -60)).order('sent_on'), 'mail payments') as PayMail[];
+    let byMail = new Map<string, Hint>();
+    if (mails.some(m => m.payments.length)) {
+      const receipts = await allRows<{ id: string; txn_date: string; description: string; deposit: number }>(() => db().from('acc_bank_txns').select('id,txn_date,description,deposit').eq('entity_id', entityId).gt('deposit', 0).gte('txn_date', addDays(mails[0].sent_on, -10)).order('txn_date').order('id'), 'receipts');
+      byMail = mailHints(receipts.filter(r => payerHidden(r.description)).map(r => ({ id: r.id, txn_date: r.txn_date, deposit: Number(r.deposit) })), mails, ledgers.map(l => l.name));
+    }
     const groups = new Map<string, string[]>(), key = (h: Hint | null) => (h ? JSON.stringify([h.kind, h.ledger, h.choices || null, h.why]) : '');
     const value = new Map<string, Hint | null>();
-    for (const l of lines) { const h = hint(l), k = key(h); if (k === key(l.hint)) continue; value.set(k, h); groups.set(k, [...(groups.get(k) || []), l.id]); }
+    for (const l of lines) { const h = byMail.get(l.id) || hint(l), k = key(h); if (k === key(l.hint)) continue; value.set(k, h); groups.set(k, [...(groups.get(k) || []), l.id]); }
     for (const [k, ids] of groups) for (let i = 0; i < ids.length; i += 200) must(await db().from('acc_bank_txns').update({ hint: value.get(k) }).in('id', ids.slice(i, i + 200)), 'hint');
     return [...groups.values()].flat().length;
   } catch (err) { console.error('hints:', (err as Error).message); return 0; }
