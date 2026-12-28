@@ -1,7 +1,7 @@
 'use client';
 import { useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
-import { tallyCompanyAction, tallyKeyAction, tallyRefreshAction, tallyRevokeAction } from '@/app/actions';
+import { postingSwitchAction, tallyCompanyAction, tallyKeyAction, tallyRefreshAction, tallyRevokeAction } from '@/app/actions';
 import type { TallyStatus } from '@/lib/tallyagent';
 
 const when = (iso: string | null) => {
@@ -11,7 +11,7 @@ const when = (iso: string | null) => {
   if (m < 60) return `${m} min ago`;
   return new Date(iso).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' });
 };
-const WHAT: Record<string, string> = { companies: 'Open companies', ledgers: 'Ledger names', balances: 'Debtor balances', sales: 'Sales invoices', bank: 'Bank entries' };
+const WHAT: Record<string, string> = { companies: 'Open companies', ledgers: 'Ledger names', balances: 'Debtor balances', sales: 'Sales invoices', bank: 'Bank entries', postcheck: 'Check before or after posting', post: 'Post one entry' };
 
 /** Settings → Tally: the helper on Dinesh's PC, which company is which business, and the latest reads. */
 export default function TallyCard({ s, isAdmin, canWrite }: { s: TallyStatus; isAdmin: boolean; canWrite: boolean }) {
@@ -26,7 +26,7 @@ export default function TallyCard({ s, isAdmin, canWrite }: { s: TallyStatus; is
   return (
     <div className="card" id="tally">
       <h2 style={{ marginTop: 0 }}>Tally (Dinesh&apos;s PC)</h2>
-      <p className="small muted" style={{ marginTop: -4 }}>A small helper on Dinesh&apos;s PC reads from TallyPrime while the PC is on and sends the figures here. This version only reads: it cannot enter or change anything in Tally.</p>
+      <p className="small muted" style={{ marginTop: -4 }}>A small helper on Dinesh&apos;s PC reads from TallyPrime while the PC is on and sends the figures here. Where posting is on, it also enters bank vouchers, one at a time, that Dinesh has approved on the Bank page. It cannot change or delete anything in Tally.</p>
 
       {!a && <p>Not set up yet. {isAdmin ? 'Create a helper key below and send it to Raja with the install steps.' : 'Ask Tanay to set it up.'}</p>}
       {a && (
@@ -42,7 +42,7 @@ export default function TallyCard({ s, isAdmin, canWrite }: { s: TallyStatus; is
 
       {a && (
         <table className="t cards tally" style={{ marginTop: 12 }}>
-          <thead><tr><th>Business</th><th>Tally company</th><th className="n">Ledgers</th><th>Names read</th><th>Balances read</th></tr></thead>
+          <thead><tr><th>Business</th><th>Tally company</th><th className="n">Ledgers</th><th>Names read</th><th>Balances read</th><th>Posting bank entries</th></tr></thead>
           <tbody>{s.entities.map(e => (
             <tr key={e.id}>
               <td className="biz">{e.name}</td>
@@ -54,6 +54,7 @@ export default function TallyCard({ s, isAdmin, canWrite }: { s: TallyStatus; is
               <td className="n cnt">{e.ledgers || '—'}</td>
               <td className="at small">{e.synced_at ? when(e.synced_at) : <span className="muted">not yet (list from Excel)</span>}</td>
               <td className="bal small">{e.closing_at ? when(e.closing_at) : <span className="muted">not yet</span>}</td>
+              <td className="small">{e.tally_post ? <b>On</b> : 'Off'}{canWrite && (e.tally_post || isAdmin) && <button className="btn sm" style={{ marginLeft: 6 }} disabled={busy} onClick={() => { if (e.tally_post || confirm(`Let approved bank entries be posted into ${e.name}'s Tally?`)) run(() => postingSwitchAction(e.code, !e.tally_post)); }}>{e.tally_post ? 'Turn off' : 'Turn on'}</button>}</td>
             </tr>))}
           </tbody>
         </table>

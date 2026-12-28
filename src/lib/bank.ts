@@ -7,6 +7,7 @@ import { BankTxn, compact, resolve, Resolved, Rule, SheetRow, voucherRows } from
 import { buildXlsx } from './xlsx';
 import { getEntity } from './invoices';
 import { learningPairs, matchLines, type Entry as TallyEntry } from './banklearn';
+import { heldLines } from './tallypost';
 import { hinter, payerHidden, type Hint } from './hints';
 import { cleanPayments, mailHints, type PayMail } from './mailpay';
 import { scoreboard, suggestionOf, type Scored } from './score';
@@ -219,7 +220,9 @@ export async function exportTally(code: string, from: string, to: string, actor:
   if (!bankLedger) throw new Error('Set the Tally bank ledger name first');
   // Never what Tally already has, "Download again" included: importing it would enter it twice.
   const { there } = await tallyMatch(e.id, addDays(from, -10));
-  const pick = lines.filter(l => !there.has(l.id) && l.exported_by !== 'already in Tally' && (includeExported || !l.exported_at));
+  // Nor what is on its way there through Post to Tally.
+  const held = await heldLines(lines.map(l => l.id));
+  const pick = lines.filter(l => !there.has(l.id) && !held.has(l.id) && l.exported_by !== 'already in Tally' && (includeExported || !l.exported_at));
   const missing = pick.filter(l => !l.useLedger);
   if (missing.length) throw new Error(`${missing.length} line(s) still need a ledger — choose them first`);
   // One unknown name can make Tally reject the import (FTG, 15 Dec 2026: 3 bad names, none of 23 vouchers went in).
@@ -241,6 +244,7 @@ export async function exportTally(code: string, from: string, to: string, actor:
 export async function setLedger(id: string, ledger: string | null, actor: string, remember: { text: string; direction: 'in' | 'out' | 'any' | 'sheet' } | null, voucherType: string | null) {
   // The line knows its business, so a rule is always learned for the right Tally company.
   const line = must(await db().from('acc_bank_txns').select('entity_id').eq('id', id).single(), 'line') as { entity_id: string };
+  if ((await heldLines([id])).size) throw new Error('This entry is on its way to Tally. Wait for it to finish');
   // "A + B" is how a split is shown, not a ledger: saving it would lose the split (FTG 19 Dec 2026, "Ms. DORATHY +").
   if (ledger && /\s\+(\s|$)/.test(ledger)) {
     const real = must(await db().from('acc_tally_ledgers').select('name').eq('entity_id', line.entity_id).eq('name', ledger.trim()).limit(1), 'ledger name') as unknown[];
@@ -259,6 +263,7 @@ export async function setLedger(id: string, ledger: string | null, actor: string
 export async function setSplit(id: string, parts: { name: string; ledger: string; amount: number }[], actor: string) {
   const line = must(await db().from('acc_bank_txns').select('entity_id,deposit,exported_at').eq('id', id).single(), 'line') as { entity_id: string; deposit: number; exported_at: string | null };
   if (line.exported_at) throw new Error('This line was already downloaded for Tally');
+  if ((await heldLines([id])).size) throw new Error('This entry is on its way to Tally. Wait for it to finish');
   if (parts.length < 2 || parts.length > 6 || parts.some(p => !(p.amount > 0) || !p.ledger?.trim())) throw new Error('Pick a ledger for every part');
   if (Math.round(parts.reduce((s, p) => s + p.amount, 0) * 100) !== Math.round(Number(line.deposit) * 100)) throw new Error('The parts do not add up to the bank line');
   const known = new Set((await allRows<{ name: string }>(() => db().from('acc_tally_ledgers').select('name').eq('entity_id', line.entity_id).order('name'), 'ledgers')).map(l => l.name));

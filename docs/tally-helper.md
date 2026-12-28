@@ -38,7 +38,8 @@ Writes are blocked in three places:
 2. The database refuses any job that isn't an Export (check constraint on `acc_tally_jobs.request`).
 3. The helper refuses anything but an Export.
 
-Stage 2 (posting vouchers) will lift these deliberately, in a new migration and a new helper version.
+## Stage 2: posting one approved entry (helper 1.4.0, 28 Dec 2026)
+The blocks above were lifted for one thing only: creating a single bank voucher that Dinesh has approved on the Bank page. Migration 0018 and the helper (`Test-OneVoucher`) refuse anything else. Turn it off per business in Settings → Tally. How it works: HANDOFF.md, 28 Dec 2026, and `src/lib/tallypost.ts`.
 
 Other safety checks:
 - If Tally sends back fewer than half the ledgers on file, the list is kept and the read is marked failed.

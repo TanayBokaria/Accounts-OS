@@ -1,24 +1,25 @@
 'use client';
 import { Fragment, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
+import PostEntry, { type PostState } from './post-entry';
 import { acceptOffersAction, setLedgerAction, setSplitAction } from '@/app/actions';
 import { dmy, inr } from '@/lib/money';
 import { suggestRuleText, type Part, type Suggested } from '@/lib/tally';
 
-type L = { id: string; date: string; description: string; utr: string; counterparty: string | null; deposit: number; withdrawal: number; ledger: string | null; source: string | null; why: string | null; vtype: string; warn: string | null; manual: string | null; split: Part[] | null; suggested: Suggested[] | null; choices: string[]; sheetName: string | null; changed: string | null; offer: { ledger: string; why: string; kind: string } | null; exportedAt: string | null; exportedBy: string | null };
+type L = { id: string; date: string; description: string; utr: string; counterparty: string | null; deposit: number; withdrawal: number; ledger: string | null; source: string | null; why: string | null; vtype: string; warn: string | null; manual: string | null; split: Part[] | null; suggested: Suggested[] | null; choices: string[]; sheetName: string | null; changed: string | null; offer: { ledger: string; why: string; kind: string } | null; exportedAt: string | null; exportedBy: string | null; post: PostState | null };
 
 const SRC: Record<string, string> = { manual: 'chosen', rule: 'remembered', sheet: 'bank sheet', member: 'member', invoice: 'open invoice' };
 
 type Types = { in: string; out: string };
 
-export default function BankLines({ lines, options, canWrite, types }: { lines: L[]; options: string[]; canWrite: boolean; types: Types }) {
+export default function BankLines({ lines, options, canWrite, types, posting }: { lines: L[]; options: string[]; canWrite: boolean; types: Types; posting: { bank: string } | null }) {
   const [open, setOpen] = useState<Record<string, boolean>>({});
   // Only what needs him is open. Once nothing does, the ready lines open for a last look before the download.
   const check = lines.filter(l => (l.exportedAt ? !!l.changed : !l.ledger || !!l.warn)), ready = lines.filter(l => !l.exportedAt && !check.includes(l)), done = lines.filter(l => l.exportedAt && !check.includes(l));
   const groups = [
     { id: 'check', title: `To check: ${check.length}`, note: '', rows: check },
-    { id: 'ready', title: `Ready: ${ready.length}`, note: 'ledger filled in or chosen; these go in the download', rows: ready },
-    { id: 'done', title: `Done: ${done.length}`, note: 'downloaded, or already in Tally', rows: done },
+    { id: 'ready', title: `Ready: ${ready.length}`, note: (posting ? 'check each one, then post it to Tally' : 'ledger filled in or chosen; these go in the download'), rows: ready },
+    { id: 'done', title: `Done: ${done.length}`, note: 'posted, downloaded, or already in Tally', rows: done },
   ];
   const shown = (id: string) => open[id] ?? (id === 'check' || (id === 'ready' ? !check.length : !check.length && !ready.length));
   // Receipts with no payer name, or from new payers, that nearly always go to one ledger can be accepted together.
@@ -35,7 +36,7 @@ export default function BankLines({ lines, options, canWrite, types }: { lines: 
           <tbody><tr className="grp"><td colSpan={6}><div className="row"><b>{g.title}</b> <span className="small muted">{g.note}</span><div className="spacer" />
             {g.id === 'check' && canWrite && bulk.map(b => <AcceptAll key={b.ledger} {...b} />)}
             {g.id !== 'check' && <button className="btn sm" onClick={() => setOpen({ ...open, [g.id]: !shown(g.id) })}>{shown(g.id) ? 'Hide' : 'Show'}</button>}</div></td></tr></tbody>
-          {shown(g.id) && <tbody>{g.rows.map(l => <Row key={l.id} l={l} canWrite={canWrite} types={types} />)}</tbody>}
+          {shown(g.id) && <tbody>{g.rows.map(l => <Row key={l.id} l={l} canWrite={canWrite} types={types} posting={posting} />)}</tbody>}
         </Fragment>))}
     </table>
     <datalist id="ledgers">{options.map(o => <option key={o} value={o} />)}</datalist>
@@ -51,7 +52,8 @@ function AcceptAll({ ledger, items }: { ledger: string; items: { id: string; led
     {msg && <span className="small" style={{ color: 'var(--bad)' }}>{msg}</span>}</>;
 }
 
-function Row({ l, canWrite, types }: { l: L; canWrite: boolean; types: Types }) {
+function Row({ l, canWrite, types, posting }: { l: L; canWrite: boolean; types: Types; posting: { bank: string } | null }) {
+  const held = !!l.post && ['checking', 'posting', 'verifying', 'unsure'].includes(l.post.status);
   const usual = l.deposit > 0 ? types.in : types.out;
   const router = useRouter();
   const [busy, start] = useTransition();
@@ -84,8 +86,10 @@ function Row({ l, canWrite, types }: { l: L; canWrite: boolean; types: Types }) 
             {l.vtype !== usual && <span className="pill draft" style={{ marginLeft: 6 }}>{l.vtype}</span>}
             {l.warn && <span className="flag warn">{l.warn}</span>}
             {l.changed && <span className="flag warn">{l.changed}{l.exportedAt ? '. This one was already sent to Tally, so correct it there if needed' : ''}</span>}
-            {l.exportedAt ? <div className="small muted">{l.exportedBy === 'already in Tally' ? 'already in Tally, not in the download · found' : 'downloaded'} {new Date(l.exportedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' })}</div>
-              : canWrite && <button className="btn sm" style={{ marginLeft: 6 }} onClick={() => { setWhole(false); setEdit(true); }}>Change</button>}
+            {l.exportedAt ? <div className="small muted">{l.post?.status === 'posted' ? 'posted to Tally and checked' : l.exportedBy === 'already in Tally' ? 'already in Tally, not in the download · found' : 'downloaded'} {new Date(l.exportedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' })}</div>
+              : canWrite && !held && <button className="btn sm" style={{ marginLeft: 6 }} onClick={() => { setWhole(false); setEdit(true); }}>Change</button>}
+            {l.exportedAt && l.post?.status === 'posted' && l.post.message && <span className="flag warn">{l.post.message}</span>}
+            {!l.exportedAt && l.ledger && !l.warn && (posting || held) && <PostEntry key={l.post?.id || 'new'} l={{ id: l.id, date: l.date, vtype: l.vtype, ledger: l.ledger, number: l.utr, amount: l.deposit || l.withdrawal, isIn: l.deposit > 0, split: l.split }} post={l.post} bank={posting?.bank || 'the bank'} canWrite={canWrite} />}
           </>
         ) : (l.split || l.suggested) && !whole ? (
           // A confirmed split reopens as a split. Its names are already Tally ledgers, so there is no sheet name to remember.

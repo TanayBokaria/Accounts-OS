@@ -5,12 +5,13 @@ import { createHash, randomBytes } from 'crypto';
 import { allRows, audit, db, must } from './db';
 import { balancesRequest, bankVouchersRequest, companiesRequest, parseBankEntries, fyStart, invoiceNo, ledgersRequest, matchCompany, parseCompanies, parseLedgers, parseVouchers, requestRange, salesRequest } from './tallyxml';
 import { suggestLedger } from './ledgermatch';
+import { postResult, readyToSend, settleLost, wakeHelper } from './tallypost';
 
 // The Tally helper on Dinesh's PC. It polls POST /api/tally/export?action=poll every minute while the PC is on,
 // runs the jobs it is given against TallyPrime (localhost:9000), and posts Tally's raw answer to ?action=result.
-// All the thinking happens here; the helper only relays. Stage 1: read-only jobs (companies, ledgers + balances).
+// All the thinking happens here; the helper only relays. Reads, plus (helper 1.4.0) one approved voucher at a time: tallypost.ts.
 
-export const HELPER_VERSION = '1.3.0';   // public/tally-helper/helper.ps1 — helpers from 1.1.0 update themselves to this
+export const HELPER_VERSION = '1.4.0';   // public/tally-helper/helper.ps1 — helpers from 1.1.0 update themselves to this
 // Ledger names change rarely; balances are what Dues compares. Asking Tally for every ledger's balance at once took
 // over 100 s on Dinesh's PC (21 Dec), so names and debtor balances are separate reads.
 const BANK_EVERY_H = 6, BANK_RECENT_DAYS = 60, LEDGERS_EVERY_H = 6, BALANCES_EVERY_H = 2, SALES_EVERY_H = 3, SALES_RECENT_DAYS = 60, SALES_FULL_EVERY_H = 20, PLAN_EVERY_MIN = 10, COMPANIES_EVERY_H = 0.25,   // open companies: cheap (0.01 s), so a company Dinesh opens links within 15 min
@@ -18,17 +19,17 @@ const BANK_EVERY_H = 6, BANK_RECENT_DAYS = 60, LEDGERS_EVERY_H = 6, BALANCES_EVE
 
 export type Agent = {
   id: string; name: string; created_by: string; created_at: string; revoked_at: string | null; last_seen: string | null;
-  version: string | null; host: string | null; tally_up: boolean | null; tally_info: string | null; companies: string[] | null; companies_at: string | null; planned_at?: string | null;
+  version: string | null; host: string | null; tally_up: boolean | null; tally_info: string | null; companies: string[] | null; companies_at: string | null; planned_at?: string | null; wake_until?: string | null;
 };
-type Ent = { id: string; code: string; name: string; tally_company: string | null; modules: string[] | null; invoice_prefix: string | null; tally_bank_ledger: string | null };
-type Job = { id: string; entity_id: string | null; kind: 'companies' | 'ledgers' | 'balances' | 'sales' | 'bank'; status: string; request: string; attempts: number; agent_id: string | null; created_at: string; picked_at?: string | null };
+type Ent = { id: string; code: string; name: string; tally_company: string | null; modules: string[] | null; invoice_prefix: string | null; tally_bank_ledger: string | null; tally_post: boolean };
+type Job = { id: string; entity_id: string | null; kind: 'companies' | 'ledgers' | 'balances' | 'sales' | 'bank' | 'postcheck' | 'post'; post_id?: string | null; status: string; request: string; attempts: number; agent_id: string | null; created_at: string; picked_at?: string | null };
 
 const hash = (key: string) => createHash('sha256').update(key).digest('hex');
 const hoursAgo = (h: number) => new Date(Date.now() - h * 3600e3).toISOString();
 export const todayIST = () => new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);
 
 async function entities(): Promise<Ent[]> {
-  return must(await db().from('acc_entities').select('id,code,name,tally_company,modules,invoice_prefix,tally_bank_ledger').order('code'), 'entities') as Ent[];
+  return must(await db().from('acc_entities').select('id,code,name,tally_company,modules,invoice_prefix,tally_bank_ledger,tally_post').order('code'), 'entities') as Ent[];
 }
 
 /** A new key for the helper. Only one helper is active at a time, so older keys stop working. The key is shown once. */
@@ -56,7 +57,7 @@ export async function activeAgent(): Promise<Agent | null> {
 }
 
 async function openJobs(): Promise<Job[]> {
-  return must(await db().from('acc_tally_jobs').select('id,entity_id,kind,status,request,attempts,agent_id,created_at,picked_at').in('status', ['queued', 'running']).order('created_at'), 'open jobs') as Job[];
+  return must(await db().from('acc_tally_jobs').select('id,entity_id,kind,status,request,attempts,agent_id,created_at,picked_at,post_id').in('status', ['queued', 'running']).order('created_at'), 'open jobs') as Job[];
 }
 
 export async function enqueue(kind: Job['kind'], entityId: string | null, request: string, actor: string) {
@@ -85,6 +86,12 @@ export async function freshBankRead(code: string) {
   if (!e?.tally_company || !e.tally_bank_ledger) return;
   const recent = must(await db().from('acc_tally_jobs').select('id').eq('entity_id', e.id).eq('kind', 'bank').or(`status.in.(queued,running),finished_at.gte."${new Date(Date.now() - 15 * 60e3).toISOString()}"`).limit(1), 'recent bank read') as unknown[];
   if (!recent.length) await enqueue('bank', e.id, bankVouchersRequest(e.tally_company, e.tally_bank_ledger, new Date(Date.now() - BANK_RECENT_DAYS * 86400e3).toISOString().slice(0, 10), todayIST()), 'bank page');
+}
+
+/** Someone who can post has the Bank page open: let the helper check in quickly for a while. */
+export async function wakeFor(code: string) {
+  const r = must(await db().from('acc_entities').select('tally_post').eq('code', code).single(), 'posting') as { tally_post: boolean };
+  if (r.tally_post) await wakeHelper();
 }
 
 /** The ledger names again. Opening the Bank page asks at most every 15 minutes; the button there asks at once. */
@@ -134,7 +141,11 @@ export async function poll(agent: Agent, info: { version?: string; host?: string
 
   // A helper that has just started can't still be working on anything: whatever it had is lost (PC switched off,
   // helper updated), so hand it out again now rather than waiting for the 10-minute timeout.
-  if (info.started) must(await db().from('acc_tally_jobs').update({ status: 'queued' }).eq('agent_id', agent.id).eq('status', 'running').lt('attempts', MAX_ATTEMPTS), 'requeue on start');
+  // Except a voucher: it may have reached Tally, so it is never sent again. Reading Tally settles it.
+  if (info.started) {
+    must(await db().from('acc_tally_jobs').update({ status: 'queued' }).eq('agent_id', agent.id).eq('status', 'running').neq('kind', 'post').lt('attempts', MAX_ATTEMPTS), 'requeue on start');
+    await dropLost(must(await db().from('acc_tally_jobs').select('id,entity_id,kind,post_id').eq('agent_id', agent.id).eq('status', 'running').eq('kind', 'post'), 'lost vouchers') as Job[]);
+  }
   // Helpers from 1.1.0 update themselves: send the update first, and no jobs, since it restarts straight away.
   if (newer(HELPER_VERSION, info.version) && !newer('1.1.0', info.version)) return { jobs: [], next: 1, update: { version: HELPER_VERSION } };
 
@@ -142,24 +153,43 @@ export async function poll(agent: Agent, info: { version?: string; host?: string
   if (planDue) {
     // Jobs handed out but never answered (PC switched off mid-job): try again, up to three times.
     let moved = false;
+    const lost: Job[] = [];
     for (const j of open.filter(j => j.status === 'running' && j.picked_at && j.picked_at < new Date(Date.now() - STALE_MIN * 60e3).toISOString())) {
+      if (j.kind === 'post' || (j.kind === 'postcheck' && j.attempts >= MAX_ATTEMPTS)) { lost.push(j); moved = true; continue; }
       must(await db().from('acc_tally_jobs').update(j.attempts >= MAX_ATTEMPTS ? { status: 'failed', error: 'No answer from the helper', finished_at: now } : { status: 'queued' }).eq('id', j.id).eq('status', 'running'), 'requeue');
       moved = true;
     }
+    await dropLost(lost);
     if (moved) open = await openJobs();
   }
   if (!tallyUp) return { jobs: [], next: 60, note: 'Tally is not answering on this PC' };
   if (planDue) await plan(agent, open, reports);
 
   // Hand out the oldest queued jobs.
-  const queued = (await openJobs()).filter(j => j.status === 'queued').slice(0, PER_POLL);
-  const jobs: { id: string; request: string }[] = [];
+  const first = (j: Job) => (j.kind === 'post' || j.kind === 'postcheck' ? 0 : 1);   // someone is waiting for these
+  const queued = (await openJobs()).filter(j => j.status === 'queued').sort((a, b) => first(a) - first(b)).slice(0, PER_POLL);
+  const jobs: { id: string; request: string; post?: boolean }[] = [];
+  let posting = false;
   for (const j of queued) {
+    if (j.post_id) posting = true;
+    if (j.kind === 'post' && !await readyToSend(j)) continue;
     const got = must(await db().from('acc_tally_jobs').update({ status: 'running', picked_at: now, agent_id: agent.id, attempts: j.attempts + 1 }).eq('id', j.id).eq('status', 'queued').select('id'), 'pick') as { id: string }[];
-    if (got.length) jobs.push({ id: j.id, request: j.request });
+    if (got.length) jobs.push({ id: j.id, request: j.request, ...(j.kind === 'post' ? { post: true } : {}) });
   }
   // Nothing to do: check back in 3 minutes (fewer Vercel calls; a Refresh waits at most that long).
-  return { jobs, next: jobs.length ? 5 : 180, ...(newer(HELPER_VERSION, info.version) ? { update: { version: HELPER_VERSION } } : {}) };
+  // While someone is posting, or has the Bank page open, every few seconds.
+  const awake = !!agent.wake_until && agent.wake_until > now;
+  return { jobs, next: posting ? 2 : jobs.length ? 5 : awake ? 10 : 180, ...(newer(HELPER_VERSION, info.version) ? { update: { version: HELPER_VERSION } } : {}) };
+}
+
+/** Work the helper took and never answered. For a voucher, the next step is to look in Tally. */
+async function dropLost(lost: Job[]) {
+  const gone: Job[] = [];
+  for (const j of lost) {
+    const r = must(await db().from('acc_tally_jobs').update({ status: 'failed', error: 'No answer from the helper', finished_at: new Date().toISOString() }).eq('id', j.id).eq('status', 'running').select('id'), 'lost job') as unknown[];
+    if (r.length) gone.push(j);
+  }
+  await settleLost(gone);
 }
 
 /** Queue whatever reads are due. */
@@ -212,13 +242,19 @@ export async function result(agent: Agent, b: { id?: string; ok?: boolean; respo
   if (!b.id) throw new Error('id is required');
   // Helper 1.3+ sends big answers gzipped and base64-encoded.
   if (typeof b.responseGz === 'string' && typeof b.response !== 'string') b.response = gunzipSync(Buffer.from(b.responseGz, 'base64')).toString('utf8');
-  const job = must(await db().from('acc_tally_jobs').select('id,entity_id,kind,status,request,attempts,agent_id,created_at').eq('id', b.id).maybeSingle(), 'job') as Job | null;
+  const job = must(await db().from('acc_tally_jobs').select('id,entity_id,kind,status,request,attempts,agent_id,created_at,post_id').eq('id', b.id).maybeSingle(), 'job') as Job | null;
   if (!job || job.agent_id !== agent.id) throw new Error('Unknown job');
   must(await db().from('acc_tally_agents').update({ last_seen: new Date().toISOString() }).eq('id', agent.id), 'seen');
   if (job.status !== 'running') return { ok: true, note: `already ${job.status}` };
   const finish = async (patch: Record<string, unknown>) =>
     must(await db().from('acc_tally_jobs').update({ finished_at: new Date().toISOString(), ms: Number(b.ms) || null, ...patch }).eq('id', job.id), 'finish');
 
+  if (job.kind === 'post' || job.kind === 'postcheck') {
+    const ok = !!b.ok && typeof b.response === 'string', error = ok ? null : String(b.error || 'No response').slice(0, 500);
+    await finish(ok ? { status: 'done', result: job.kind === 'post' ? { answer: b.response!.slice(0, 1500) } : { chars: b.response!.length } } : { status: 'failed', error });
+    await postResult(job, ok ? b.response! : null, error);
+    return { ok: true };
+  }
   if (!b.ok || typeof b.response !== 'string') { await finish({ status: 'failed', error: String(b.error || 'No response').slice(0, 500) }); return { ok: true }; }
   try {
     if (job.kind === 'companies') {

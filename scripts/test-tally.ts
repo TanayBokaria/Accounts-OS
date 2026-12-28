@@ -1,5 +1,5 @@
 // Tally XML: requests stay read-only, and answers in the shapes TallyPrime sends parse correctly.
-import { amount, balancesRequest, bankVouchersRequest, parseBankEntries, companiesRequest, esc, invoiceNo, ledgersRequest, parseVouchers, requestRange, salesRequest, matchCompany, parseCompanies, parseLedgers, tallyError, unesc } from '../src/lib/tallyxml';
+import { findPosted, importAnswer, voucherDiff, voucherImport, type Voucher, amount, balancesRequest, bankVouchersRequest, parseBankEntries, companiesRequest, esc, invoiceNo, ledgersRequest, parseVouchers, requestRange, salesRequest, matchCompany, parseCompanies, parseLedgers, tallyError, unesc } from '../src/lib/tallyxml';
 import { hinter } from '../src/lib/hints';
 import { scoreboard, suggestionOf, verdict } from '../src/lib/score';
 import { resolve, ruleMatches, compact, voucherRows } from '../src/lib/tally';
@@ -199,6 +199,22 @@ eq('bank request: Export only, bank-type vouchers', /<TALLYREQUEST>Export<\/TALL
   eq('the rest is only offered, never used', go(L(G, 5, { hint: us })), [null, null, 'Walk-in', 0]);
   eq('the bank sheet goes first', go(L(G, 5, { hint: us }), [], [{ date: '2026-12-10', amount: 5, particulars: 'Kesar Mewa' }]), ['Kesar Mewa', 'sheet', null, 0]);
   eq('a ledger Tally dropped is not offered', go(L(G, 5, { hint: { ...us, ledger: 'Gone' } })), [null, null, null, 0]);
+}
+
+// Posting one voucher
+{
+  const v: Voucher = { date: '2026-12-27', vtype: 'Bank Receipt', number: '1', narration: 'A & B <x> "q"', dir: 'in', amount: 100.1, parts: [{ ledger: 'P & Q', amount: 60.05 }, { ledger: 'R', amount: 40.05 }] };
+  const x = voucherImport('CO & SON', 'Bank', v, 'id1'), sums = [...x.matchAll(/<AMOUNT>(.*?)</g)].map(m => Number(m[1]));
+  eq('post: one voucher, created', [(x.match(/<VOUCHER /g) || []).length, x.includes('ACTION="Create"'), /Alter|Delete|Cancel/.test(x)], [1, true, false]);
+  eq('post: receipt credits the party, debits the bank', sums, [60.05, 40.05, -100.1]);
+  eq('post: names escaped', x.includes('<LEDGERNAME>P &amp; Q</LEDGERNAME>') && x.includes('<SVCURRENTCOMPANY>CO &amp; SON<'), true);
+  eq('post: payment the other way', [...voucherImport('C', 'Bank', { ...v, dir: 'out' }, 'i').matchAll(/<AMOUNT>(.*?)</g)].map(m => Number(m[1])), [-60.05, -40.05, 100.1]);
+  for (const [w, bad] of [['parts do not add up', { ...v, amount: 100 }], ['bank on both sides', { ...v, parts: [{ ledger: 'Bank', amount: 100.1 }] }], ['no parts', { ...v, parts: [] }], ['bad date', { ...v, date: '27-12-2026' }]] as [string, Voucher][]) { let m = ''; try { voucherImport('C', 'Bank', bad, 'i'); } catch { m = 'refused'; } eq('post refused: ' + w, m, 'refused'); }
+  eq('answers', ['<CREATED>1</CREATED><ERRORS>0</ERRORS>', '<CREATED>0</CREATED><ERRORS>1</ERRORS><LINEERROR>No &amp; no</LINEERROR>', '<CREATED>0</CREATED><EXCEPTIONS>1</EXCEPTIONS>'].map(a => importAnswer(`<RESPONSE>${a}</RESPONSE>`).error), [null, 'No & no', 'Tally listed it under import exceptions']);
+  const e = { guid: 'g', date: v.date, vtype: v.vtype, number: '7', narration: v.narration, cancelled: false, amountIn: 100.1, amountOut: 0, ledgers: [{ ledger: 'R', amount: 40.05 }, { ledger: 'P & Q', amount: 60.05 }] };
+  eq('read back: same', [findPosted(v, [e], []).length, voucherDiff(v, e)], [1, []]);
+  eq('read back: was there before / cancelled / other amount', [findPosted(v, [e], ['g']).length, findPosted(v, [{ ...e, cancelled: true }], []).length, findPosted(v, [{ ...e, amountIn: 100 }], []).length], [0, 0, 0]);
+  eq('read back: differences named', voucherDiff(v, { ...e, date: '2026-12-28', vtype: 'Journal' }), ['date 2026-12-28', 'voucher type Journal']);
 }
 
 if (fail) { console.log(`\n${fail} failed`); process.exit(1); }

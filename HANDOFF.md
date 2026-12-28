@@ -17,7 +17,7 @@ Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS.
 ## Status
 | Step | State |
 |---|---|
-| Schema (migrations 0001–0017) | ✅ applied |
+| Schema (migrations 0001–0018) | ✅ applied |
 | Seed: 34 members, 38 rate lines, Dec invoices FTG/306–339 (₹10,01,534). FTG/305, 340–343 (made by Dinesh by hand) imported. Next no. FTG/344/26-27 | ✅ applied |
 | App build | ✅ passes (`npx next build`) |
 | GitHub repo + Vercel project (functions in Mumbai, bom1) + env SUPABASE_URL, SESSION_SECRET, CRON_SECRET, APP_URL | ✅ |
@@ -33,7 +33,7 @@ Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS.
 | Statements 30 Nov – 10 Dec backfilled into `acc_bank_txns`, all days add up | ✅ 11 Dec |
 | Works on phones and tablets (Menu button below 1100px, tables become cards on phones, fixed Approve/Send bar, home-screen icon) | ✅ 18 Dec |
 | **Tally helper, stage 1 (read only)**: PowerShell helper 1.3.0 on Dinesh's PC (ports 9000/9001, 10–6 Mon–Sat) reads companies, ledgers, debtor balances, sales and bank vouchers; learns ledger rules after each bank read. See `docs/tally-helper.md` | ✅ installed and running since 21 Dec |
-| **Tally helper, stage 2 (post approved entries straight into Tally)** | ⛔ not started. Needs Raja to confirm Tally backups and to block ports 9000/9001 from the office network. Helper stays read-only until then |
+| **Tally helper, stage 2 (post approved entries straight into Tally)** | ✅ live for FTG and TSB from 28 Dec 2026 evening (helper 1.4.0), one entry at a time, off switch per business in Settings → Tally. First real entry not posted yet: watch it |
 | **The Stubborn Baker (TSB)**: second business (migration 0006), own nav section, Bank → Tally at `/tsb/bank` | ✅ live 21 Dec: account 000563700001813 set; statements auto-forwarded from tanvi.bokaria@gmail.com to tanay@findthegap.in, opened by n8n with TSB's password and sent to Accounts OS only (never Dinesh's FTG sheet); 88 ledger rules (86 learned from Tally); 1–20 Dec backfilled. First forwarded statement confirmed end to end 22 Dec; 122+ ledger rules |
 
 ## Waiting on (23 Dec 2026)
@@ -356,3 +356,11 @@ Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS.
   - A mail sent after the statement is picked up with the next morning's statement.
   - **Bank sheet's "Possible:" guesses** (n8n "Match Row Formatting"): a name is kept only when the amount equals the usual amount, or that less 10/2/1% TDS. Live 28 Dec.
   - App part: pushed 28 Dec with `[skip deploy]`; goes live with that evening's build. Tests: `scripts/test-mailpay.ts`.
+- **28 Dec 2026: Post to Tally (stage 2; `src/lib/tallypost.ts`, migration 0018, helper 1.4.0).** Tanay's decision: straight to the live books for FTG and TSB, no test copy, Dinesh checking entry by entry. Tanay relayed Raja's word (23 Dec) that Tally is backed up twice a day; a restore has not been tested, and ports 9000/9001 are not known to be blocked.
+  - **Evidence then:** 58 scored entries: 50 filled in right, 4 offered right, 3 blank, 1 wrong (₹4,205 split). All 58 ended up in Tally as he approved them.
+  - **Flow:** "Post to Tally" on a Ready line shows the voucher → `checking` (reads Tally ±6 days; already there → marked, nothing sent) → `posting` (one voucher) → `verifying` (reads back and compares date, type, ledgers, amounts, sides). Only the read-back decides. States: posted / already / failed (nothing in Tally, can retry) / unsure ("Check again", reads only).
+  - **A voucher is never sent twice:** a lost answer, a timeout or a PC switched off leads to a read, not a resend. One entry at a time per business (unique index). A voucher queued over 5 minutes is checked against Tally again before it goes.
+  - **Limits:** create only, one voucher; DB constraint and the helper both refuse anything else (alter, delete, masters, two vouchers). 60 a day per business. Receipt, payment and Contra types only. Lines on their way can't be changed or downloaded. The Excel download stays as the fallback.
+  - TSB's Tally numbers vouchers itself (843, 844…) and ignores ours, so matching is by narration, never by number.
+  - The helper checks in every 10 s for 10 minutes after someone who can work opens the Bank page (`wake_until`), else every 3 minutes.
+  - **Tests:** `scripts/test-tally.ts` (XML), and `scripts/test-post.ts` end to end with the real `helper.ps1` against a stand-in Tally that keeps vouchers (mock servers were in the session's workspace, not the repo). Not yet run against a real TallyPrime.

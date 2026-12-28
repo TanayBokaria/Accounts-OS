@@ -224,6 +224,32 @@ export async function setSplitAction(id: string, parts: { name: string; ledger: 
   return wrap(async () => { const { setSplit } = await import('@/lib/bank'); await setSplit(id, parts, u.email); return 'Saved'; });
 }
 
+/** Post one entry into Tally. `seen` is what the screen showed. */
+export async function postToTallyAction(id: string, seen: { ledger: string; vtype: string }): Promise<Result> {
+  const u = await requireUser(true);
+  return wrap(async () => { const { startPost } = await import('@/lib/tallypost'); await startPost(id, seen, u.email); return 'On its way'; });
+}
+export async function cancelPostAction(id: string): Promise<Result> {
+  const u = await requireUser(true);
+  return wrap(async () => { const { cancelPost } = await import('@/lib/tallypost'); await cancelPost(id, u.email); return 'Stopped'; });
+}
+export async function recheckPostAction(id: string): Promise<Result> {
+  await requireUser(true);
+  return wrap(async () => { const { recheckPost } = await import('@/lib/tallypost'); await recheckPost(id); return 'Checking'; });
+}
+/** Where an entry has got to: asked every few seconds while one is on its way, so it stays a single small query. */
+export async function postStatusAction(txnId: string): Promise<{ status: string; message: string | null } | null> {
+  await requireUser();
+  const { postsFor } = await import('@/lib/tallypost');
+  return (await postsFor([txnId])).get(txnId) || null;
+}
+/** The off switch. Anyone who can work here may turn posting off; only an admin turns it on. */
+export async function postingSwitchAction(code: string, on: boolean): Promise<Result> {
+  const u = await requireUser(true);
+  if (on && u.role !== 'admin') return { ok: false, error: 'Only an admin can turn posting on' };
+  return wrap(async () => { const { setPosting } = await import('@/lib/tallypost'); await setPosting(code, on, u.email); return on ? 'Posting to Tally is on' : 'Posting to Tally is off'; });
+}
+
 /** Use the ledger the page offered, for one line or a group. */
 export async function acceptOffersAction(items: { id: string; ledger: string }[]): Promise<Result> {
   const u = await requireUser(true);

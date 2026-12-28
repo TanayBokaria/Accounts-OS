@@ -2,7 +2,8 @@
 # Runs hidden on the PC where TallyPrime is open. Every minute it asks Accounts OS for work, sends each request
 # to Tally on this PC (http://localhost:9000) and returns Tally's answer. It opens nothing to the internet:
 # it only makes outgoing calls to Accounts OS.
-# This version only READS from Tally: it refuses any request that is not an Export.
+# It reads from Tally, and from 1.4.0 it can also enter ONE bank voucher at a time that Dinesh has approved in
+# Accounts OS. It refuses everything else: no changes, no deletions, no ledgers, never more than one voucher.
 #
 # One window or two: Dinesh may keep both companies in one Tally window, or each in its own window. Each Tally
 # window answers on its own port (9000, and 9001 for a second copy of TallyPrime). Every 10 minutes the helper asks
@@ -18,7 +19,7 @@
 param([switch]$Test)
 
 $ErrorActionPreference = 'Stop'
-$Version = '1.3.0'
+$Version = '1.4.0'
 $Dir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $Log = Join-Path $Dir 'helper.log'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
@@ -50,10 +51,11 @@ $script:Restart = $false
 $script:Polled = [bool]$Test   # a -Test pass must not take back jobs the running copy is working on
 
 # POST (or GET with no body) with a real timeout; WebClient stops at 100 seconds.
-function Invoke-Http([string]$url, [string]$body, [string]$contentType, [hashtable]$headers, [int]$timeoutMs) {
+function Invoke-Http([string]$url, [string]$body, [string]$contentType, [hashtable]$headers, [int]$timeoutMs, [bool]$once = $false) {
   $req = [System.Net.HttpWebRequest]::Create($url)
   $req.Timeout = $timeoutMs
   $req.ReadWriteTimeout = $timeoutMs
+  if ($once) { $req.KeepAlive = $false }   # a fresh connection, so Windows never quietly sends the same request twice
   if ($headers) { foreach ($k in $headers.Keys) { $req.Headers.Add($k, $headers[$k]) } }
   if (-not [string]::IsNullOrEmpty($body)) {   # PowerShell turns $null into '' for [string] parameters
     $req.Method = 'POST'
@@ -85,6 +87,27 @@ function Test-ReadOnly([string]$xml) {
   return ($xml -match '<TALLYREQUEST>\s*Export\s*</TALLYREQUEST>') -and -not ($xml -match '<TALLYREQUEST>\s*Import')
 }
 
+# Exactly one new voucher and nothing else.
+function Test-OneVoucher([string]$xml) {
+  return ($xml -match '^<ENVELOPE><HEADER><TALLYREQUEST>Import Data</TALLYREQUEST></HEADER>') -and
+    ($xml -match '<REPORTNAME>Vouchers</REPORTNAME>') -and
+    ([regex]::Matches($xml, '<VOUCHER[ >]').Count -eq 1) -and
+    ([regex]::Matches($xml, 'ACTION="').Count -eq 1) -and ($xml -cmatch '<VOUCHER [^>]*ACTION="Create"') -and
+    -not ($xml -match '<(LEDGER|GROUP|VOUCHERTYPE|COMPANY|STOCKITEM)[ >]')
+}
+
+# Enter one approved voucher. Sent once, to the window that has the company open right now; never tried again here.
+# Accounts OS reads Tally afterwards to see whether it was saved.
+function Send-Voucher([string]$xml) {
+  if (-not (Test-OneVoucher $xml)) { throw 'Refused by the helper: not a single new voucher' }
+  if (-not ($xml -match '<SVCURRENTCOMPANY>([^<]+)</SVCURRENTCOMPANY>')) { throw 'Refused by the helper: no company named' }
+  $company = [System.Net.WebUtility]::HtmlDecode($Matches[1])
+  Find-Tally | Out-Null
+  $port = Get-TallyPort $company
+  if (-not $port) { throw "The company '$company' is not open in Tally (looked on ports $($Ports -join ', '))" }
+  return Invoke-Http "http://localhost:$port" $xml 'text/xml; charset=utf-8' $null (3 * 60 * 1000) $true
+}
+
 # Ask every port which companies are open there. A port nobody listens on is skipped at once (no cost).
 function Find-Tally {
   $found = @()
@@ -112,7 +135,7 @@ function Get-TallyPort([string]$company) {
 }
 
 function Invoke-Tally([string]$xml) {
-  if (-not (Test-ReadOnly $xml)) { throw 'Refused by the helper: this version only reads from Tally' }
+  if (-not (Test-ReadOnly $xml)) { throw 'Refused by the helper: only reads may go this way' }
   # The open-companies question is answered from every window at once.
   if ($xml -match '<ID>AOSCompanies</ID>') {
     Find-Tally | Out-Null
@@ -182,7 +205,10 @@ function Invoke-Pass {
   foreach ($job in @($r.jobs)) {
     if (-not $job) { continue }
     $sw = [Diagnostics.Stopwatch]::StartNew()
-    try { $res = @{ id = $job.id; ok = $true; response = (Invoke-Tally ([string]$job.request)); ms = $sw.ElapsedMilliseconds } }
+    try {
+      $answer = if ($job.post -eq $true) { Send-Voucher ([string]$job.request) } else { Invoke-Tally ([string]$job.request) }
+      $res = @{ id = $job.id; ok = $true; response = $answer; ms = $sw.ElapsedMilliseconds }
+    }
     catch { $res = @{ id = $job.id; ok = $false; error = [string]$_; ms = $sw.ElapsedMilliseconds } }
     # Big answers go compressed (Accounts OS takes at most ~4 MB a request; Tally's XML shrinks ~10x).
     if ($res.ok -and $res.response.Length -gt 200000) { $res.responseGz = Compress-Text $res.response; $res.chars = $res.response.Length; $res.Remove('response') }
