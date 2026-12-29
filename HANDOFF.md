@@ -17,7 +17,7 @@ Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS.
 ## Status
 | Step | State |
 |---|---|
-| Schema (migrations 0001–0018) | ✅ applied |
+| Schema (migrations 0001–0019) | ✅ applied |
 | Seed: 34 members, 38 rate lines, Dec invoices FTG/306–339 (₹10,01,534). FTG/305, 340–343 (made by Dinesh by hand) imported. Next no. FTG/344/26-27 | ✅ applied |
 | App build | ✅ passes (`npx next build`) |
 | GitHub repo + Vercel project (functions in Mumbai, bom1) + env SUPABASE_URL, SESSION_SECRET, CRON_SECRET, APP_URL | ✅ |
@@ -68,7 +68,7 @@ Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS.
 
 ## Log
 - **29 Dec, night: invoices, routine lines and vendor bills into Tally — BUILT AND TESTED, NOT LIVE.** Tanay asked for 1, 3 and 4 of the roadmap.
-  - **Order matters:** migration `0019_tally_docs.sql` is NOT applied (it needs Tanay's yes in chat; the prompt timed out). Apply it first, then deploy with `[force deploy]`. The new code fails without it; the live code is fine with it.
+  - **Order matters:** migration `0019_tally_docs.sql` applied 29 Dec 22:45 on Tanay's yes. Deploy with `[force deploy]` just after midnight (30 Dec build; scheduled 00:05).
   - Then read samples from Tally (helper on, Mon–Sat 10–6): `npx tsx scripts/sample-request.ts <from> <to>` prints the SQL. From the answers fill `acc_entities.tally_docs` (shape: `DocConfig` in `tallydoc.ts`), check that `docImport` matches how Dinesh's own vouchers look (bill-wise, GST fields, narration, voucher type), then delete the samples. An admin turns on Invoices / Vendor bills in Settings → Tally.
   - Routine lines work as soon as it is deployed: same switch as bank posting.
   - Bill reader: n8n `Jfu7q2sz9ynwR4sE`, published. Tried on one made-up bill only.
