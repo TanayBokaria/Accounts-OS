@@ -2,7 +2,7 @@
 
 Keep this file current. Anyone (person or Claude session) picking up the work starts here, then reads `CLAUDE.md` for the rules.
 
-_Last updated: 29 Dec 2026_
+_Last updated: 30 Dec 2026_
 
 ## What this is
 Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS. It replaces Dinesh's AutoCrat mail-merge and the invoices he types by hand. Dinesh approves every invoice before it goes out (Tanay's rule).
@@ -67,8 +67,8 @@ Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS.
 3. More Accounts OS modules (Tuk Tuk, Old Union Farm, portfolio): add an `acc_entities` row each; the billing code is already per-entity.
 
 ## Log
-- **29 Dec, night: invoices, routine lines and vendor bills into Tally — BUILT AND TESTED, NOT LIVE.** Tanay asked for 1, 3 and 4 of the roadmap.
-  - **Order matters:** migration `0019_tally_docs.sql` applied 29 Dec 22:45 on Tanay's yes. Deploy with `[force deploy]` just after midnight (30 Dec build; scheduled 00:05).
+- **29 Dec, night: invoices, routine lines and vendor bills into Tally — BUILT AND TESTED; live build 30 Dec 00:05 (invoice and bill posting still off).** Tanay asked for 1, 3 and 4 of the roadmap.
+  - **Order matters:** migration `0019_tally_docs.sql` applied 29 Dec 22:45 on Tanay's yes. Deployed 30 Dec 00:05, which used that day's build.
   - Then read samples from Tally (helper on, Mon–Sat 10–6): `npx tsx scripts/sample-request.ts <from> <to>` prints the SQL. From the answers fill `acc_entities.tally_docs` (shape: `DocConfig` in `tallydoc.ts`), check that `docImport` matches how Dinesh's own vouchers look (bill-wise, GST fields, narration, voucher type), then delete the samples. An admin turns on Invoices / Vendor bills in Settings → Tally.
   - Routine lines work as soon as it is deployed: same switch as bank posting.
   - Bill reader: n8n `Jfu7q2sz9ynwR4sE`, published. Tried on one made-up bill only.
