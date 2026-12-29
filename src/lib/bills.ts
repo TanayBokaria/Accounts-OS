@@ -24,7 +24,8 @@ export function cleanFacts(raw: unknown): Facts {
     kind: text(r.kind, 30).toLowerCase() || 'invoice', vendor: text(r.vendor, 100), vendor_gstin: gstin(r.vendor_gstin), buyer: text(r.buyer, 100) || null, buyer_gstin: gstin(r.buyer_gstin),
     bill_no: text(r.bill_no, 60) || null, bill_date: /^\d{4}-\d{2}-\d{2}$/.test(date) && !isNaN(Date.parse(date)) ? date : null, what: text(r.what, 160), taxable: num(r.taxable),
     taxes: (Array.isArray(r.taxes) ? r.taxes : []).slice(0, 8).map((t: Record<string, unknown>) => ({ rate: num(t?.rate), cgst: num(t?.cgst), sgst: num(t?.sgst), igst: num(t?.igst) })).filter(t => t.cgst + t.sgst + t.igst > 0),
-    other: num(r.other), total: num(r.total),
+    other: Math.abs(num(r.other)) < 1.01 ? 0 : num(r.other),   // under a rupee is rounding, booked as such
+    total: num(r.total),
   };
 }
 

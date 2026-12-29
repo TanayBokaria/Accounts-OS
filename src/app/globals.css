@@ -15,6 +15,7 @@ header.top nav { display: flex; gap: 4px; flex: 1; }
 header.top nav a { color: #cfd6e4; text-decoration: none; padding: 6px 10px; border-radius: 6px; }
 header.top nav a:hover, header.top nav a.on { background: var(--navy-2); color: #fff; }
 header.top nav .navsec { display: flex; align-items: center; gap: 2px; padding-right: 10px; margin-right: 6px; border-right: 1px solid var(--navy-2); }
+header.top nav.desk a { white-space: nowrap; }
 header.top nav .navsec:last-of-type { border-right: 0; }
 header.top nav .navlabel { color: var(--gold); font-size: 11px; text-transform: uppercase; letter-spacing: .06em; margin-right: 6px; white-space: nowrap; }
 header.top .who { color: #cfd6e4; font-size: 13px; display: flex; gap: 10px; align-items: center; }

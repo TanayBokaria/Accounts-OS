@@ -41,6 +41,7 @@ eq('no warnings when it all fits', d.notes.filter(n => n.level === 'warn'), []);
 const nw = draftBill(f, { ...o, past: [] });
 eq('new vendor: expense left blank, and said so', [nw.rows[0].ledger, /First bill/.test(nw.notes[0].text)], ['', true]);
 eq('figures that do not add up', draftBill({ ...f, total: 12800 }, o).notes.some(n => /don't add up: ₹999\.52/.test(n.text)), true);
+eq('round-off read as a charge', cleanFacts({ other: 0.2 }).other, 0);
 eq('proforma', draftBill({ ...f, kind: 'proforma invoice' }, o).notes[0].text, "This looks like a proforma invoice, not a tax invoice. Don't book it as a bill");
 const pv: DocVoucher = { doc: 'purchase', date: '2026-12-20', vtype: 'Journal', number: null, reference: 'CA/101', refDate: '2026-12-20', narration: 'AC, Bill CA/101', party: 'Cool Air Services Pvt Ltd', partyAmount: 11600, rows: d.rows, billRef: null };
 const pb = parseDocs(back('', pv, 'p1'));
