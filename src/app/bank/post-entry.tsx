@@ -7,8 +7,8 @@ import type { Part } from '@/lib/tally';
 
 export type PostState = { id: string; status: string; message: string | null; at: string };
 type E = { id: string; date: string; vtype: string; ledger: string; number: string; amount: number; isIn: boolean; split: Part[] | null };
-const STEP: Record<string, string> = { checking: 'Checking that Tally doesn’t have it yet…', posting: 'Posting to Tally…', verifying: 'Reading it back from Tally…' };
-const active = (s?: string) => !!s && s in STEP;
+export const STEP: Record<string, string> = { queued: 'Waiting its turn…', checking: 'Checking that Tally doesn’t have it yet…', posting: 'Posting to Tally…', verifying: 'Reading it back from Tally…' };
+export const active = (s?: string) => !!s && s in STEP;
 
 /** Post one entry: show the voucher, post it, follow it until Tally has been read back. */
 export default function PostEntry({ l, post, bank, canWrite }: { l: E; post: PostState | null; bank: string; canWrite: boolean }) {
@@ -20,6 +20,8 @@ export default function PostEntry({ l, post, bank, canWrite }: { l: E; post: Pos
   const [slow, setSlow] = useState(false);
   const began = useRef(0);
   const going = active(now?.status);
+  // A batch started elsewhere on the page puts lines in line: follow what the server says.
+  const from = post?.status; useEffect(() => { if (active(from)) setNow(n => (active(n?.status) ? n : post)); }, [from]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!going) return;
@@ -45,7 +47,7 @@ export default function PostEntry({ l, post, bank, canWrite }: { l: E; post: Pos
 
   if (going) return (
     <div className="small" style={{ marginTop: 4 }} data-unsaved="true"><b>{STEP[now!.status]}</b>
-      {slow && <div className="muted">Waiting for Dinesh&apos;s PC. It must be on, with this company open in Tally.{canWrite && post && now!.status !== 'verifying' && <button className="btn sm" style={{ marginLeft: 6 }} disabled={busy} onClick={() => run(() => cancelPostAction(post.id))}>Stop</button>}</div>}{err}</div>);
+      {(slow || now!.status === 'queued') && <div className="muted">{slow && now!.status !== 'queued' ? <>Waiting for Dinesh&apos;s PC. It must be on, with this company open in Tally.</> : null}{canWrite && post && now!.status !== 'verifying' && <button className="btn sm" style={{ marginLeft: 6 }} disabled={busy} onClick={() => run(() => cancelPostAction(post.id))}>Stop</button>}</div>}{err}</div>);
   if (now?.status === 'unsure') return (
     <div style={{ marginTop: 4 }}><span className="flag warn">{now.message}</span>
       {canWrite && post && <button className="btn sm" disabled={busy} onClick={() => run(() => recheckPostAction(post.id), 'verifying')}>Check again</button>}{err}</div>);

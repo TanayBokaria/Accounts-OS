@@ -233,3 +233,11 @@ details.tallycheck h3 { font-size: 14px; margin: 14px 0 4px; }
 details.tallycheck ul { margin: 4px 0; padding-left: 18px; line-height: 1.7; }
 details.tallycheck ul.cols { columns: 2; column-gap: 28px; }
 @media (max-width: 760px) { details.tallycheck ul.cols { columns: 1; } }
+
+/* Vendor bills: the paper beside the entry; stacked on phones */
+.billcols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; margin-top: 10px; }
+.bill .paper iframe { width: 100%; height: 460px; border: 1px solid var(--line); border-radius: 6px; }
+.bill .paper img { width: 100%; max-height: 460px; object-fit: contain; border: 1px solid var(--line); border-radius: 6px; }
+.bline { flex-wrap: nowrap; margin-top: 4px; } .bled { flex: 1; min-width: 0; }
+.t.routine td { vertical-align: top; }
+@media (max-width: 760px) { .billcols { grid-template-columns: minmax(0, 1fr); } .bline { flex-wrap: wrap; border-top: 1px solid var(--line); padding-top: 6px; } .bled { order: -1; flex: 1 0 100%; } .bill .paper iframe { display: none; } .bill .paper img { max-height: 220px; } }

@@ -229,6 +229,44 @@ export async function postToTallyAction(id: string, seen: { ledger: string; vtyp
   const u = await requireUser(true);
   return wrap(async () => { const { startPost } = await import('@/lib/tallypost'); await startPost(id, seen, u.email); return 'On its way'; });
 }
+/** Several routine entries with one approval. The server checks again that each one is routine. */
+export async function postRoutineAction(items: { id: string; ledger: string; vtype: string }[]): Promise<Result> {
+  const u = await requireUser(true);
+  return wrap(async () => { const { startPosts } = await import('@/lib/tallypost'); await startPosts(items, u.email); return `${items.length} on their way`; });
+}
+export async function postSalesAction(items: { id: string; total: number }[]): Promise<Result> {
+  const u = await requireUser(true);
+  return wrap(async () => { const { postSales } = await import('@/lib/tallydocs'); await postSales('FTG', items, u.email); return `${items.length} on ${items.length > 1 ? 'their' : 'its'} way`; });
+}
+/** Where several invoices or bills have got to, asked while the page waits. */
+export async function docStatusAction(ids: string[], by: 'invoice_id' | 'bill_id' | 'txn_id'): Promise<Record<string, { status: string; message: string | null }>> {
+  await requireUser();
+  if (ids.length > 200 || !['invoice_id', 'bill_id', 'txn_id'].includes(by)) return {};
+  const { postsFor } = await import('@/lib/tallypost');
+  return Object.fromEntries([...await postsFor(ids, by)].map(([k, v]) => [k, { status: v.status, message: v.message }]));
+}
+
+// Vendor bills
+export async function newBillAction(code: string, f: { name: string; mime: string; size: number; sha256: string }): Promise<{ ok: true; id: string; url: string } | { ok: false; error: string }> {
+  const u = await requireUser(true);
+  try { const { newBill } = await import('@/lib/tallydocs'); return { ok: true, ...await newBill(code, f, u.email) }; } catch (e) { return { ok: false, error: (e as Error).message }; }
+}
+export async function readBillAction(id: string): Promise<Result> {
+  const u = await requireUser(true);
+  return wrap(async () => { const { readBill } = await import('@/lib/tallydocs'); await readBill(id, u.email); });
+}
+export async function saveBillAction(id: string, d: { party: string; date: string; vtype: string; narration: string; bill_no: string; rows: { ledger: string; amount: number; dr: boolean }[] }): Promise<Result> {
+  const u = await requireUser(true);
+  return wrap(async () => { const { saveBill } = await import('@/lib/tallydocs'); await saveBill(id, d, u.email); return 'Saved'; });
+}
+export async function postBillAction(id: string, seen: { party: string; amount: number }, force: boolean): Promise<Result> {
+  const u = await requireUser(true);
+  return wrap(async () => { const { postBill } = await import('@/lib/tallydocs'); await postBill(id, seen, force, u.email); return 'On its way'; });
+}
+export async function rejectBillAction(id: string): Promise<Result> {
+  const u = await requireUser(true);
+  return wrap(async () => { const { rejectBill } = await import('@/lib/tallydocs'); await rejectBill(id, u.email); return 'Removed'; });
+}
 export async function cancelPostAction(id: string): Promise<Result> {
   const u = await requireUser(true);
   return wrap(async () => { const { cancelPost } = await import('@/lib/tallypost'); await cancelPost(id, u.email); return 'Stopped'; });
@@ -244,10 +282,10 @@ export async function postStatusAction(txnId: string): Promise<{ status: string;
   return (await postsFor([txnId])).get(txnId) || null;
 }
 /** The off switch. Anyone who can work here may turn posting off; only an admin turns it on. */
-export async function postingSwitchAction(code: string, on: boolean): Promise<Result> {
+export async function postingSwitchAction(code: string, on: boolean, kind: 'bank' | 'sale' | 'purchase' = 'bank'): Promise<Result> {
   const u = await requireUser(true);
   if (on && u.role !== 'admin') return { ok: false, error: 'Only an admin can turn posting on' };
-  return wrap(async () => { const { setPosting } = await import('@/lib/tallypost'); await setPosting(code, on, u.email); return on ? 'Posting to Tally is on' : 'Posting to Tally is off'; });
+  return wrap(async () => { const { setPosting } = await import('@/lib/tallypost'); await setPosting(code, on, u.email, kind); return on ? 'Posting to Tally is on' : 'Posting to Tally is off'; });
 }
 
 /** Use the ledger the page offered, for one line or a group. */

@@ -5,6 +5,7 @@ import { createHash, randomBytes } from 'crypto';
 import { allRows, audit, db, must } from './db';
 import { balancesRequest, bankVouchersRequest, companiesRequest, parseBankEntries, fyStart, invoiceNo, ledgersRequest, matchCompany, parseCompanies, parseLedgers, parseVouchers, requestRange, salesRequest } from './tallyxml';
 import { suggestLedger } from './ledgermatch';
+import { docsRequest, parseDocs } from './tallydoc';
 import { postResult, readyToSend, settleLost, wakeHelper } from './tallypost';
 
 // The Tally helper on Dinesh's PC. It polls POST /api/tally/export?action=poll every minute while the PC is on,
@@ -21,15 +22,15 @@ export type Agent = {
   id: string; name: string; created_by: string; created_at: string; revoked_at: string | null; last_seen: string | null;
   version: string | null; host: string | null; tally_up: boolean | null; tally_info: string | null; companies: string[] | null; companies_at: string | null; planned_at?: string | null; wake_until?: string | null;
 };
-type Ent = { id: string; code: string; name: string; tally_company: string | null; modules: string[] | null; invoice_prefix: string | null; tally_bank_ledger: string | null; tally_post: boolean };
-type Job = { id: string; entity_id: string | null; kind: 'companies' | 'ledgers' | 'balances' | 'sales' | 'bank' | 'postcheck' | 'post'; post_id?: string | null; status: string; request: string; attempts: number; agent_id: string | null; created_at: string; picked_at?: string | null };
+type Ent = { id: string; code: string; name: string; tally_company: string | null; modules: string[] | null; invoice_prefix: string | null; tally_bank_ledger: string | null; tally_post: boolean; tally_post_sales: boolean; tally_post_bills: boolean };
+type Job = { id: string; entity_id: string | null; kind: 'companies' | 'ledgers' | 'balances' | 'sales' | 'bank' | 'purchases' | 'sample' | 'postcheck' | 'post'; post_id?: string | null; status: string; request: string; attempts: number; agent_id: string | null; created_at: string; picked_at?: string | null };
 
 const hash = (key: string) => createHash('sha256').update(key).digest('hex');
 const hoursAgo = (h: number) => new Date(Date.now() - h * 3600e3).toISOString();
 export const todayIST = () => new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);
 
 async function entities(): Promise<Ent[]> {
-  return must(await db().from('acc_entities').select('id,code,name,tally_company,modules,invoice_prefix,tally_bank_ledger,tally_post').order('code'), 'entities') as Ent[];
+  return must(await db().from('acc_entities').select('id,code,name,tally_company,modules,invoice_prefix,tally_bank_ledger,tally_post,tally_post_sales,tally_post_bills').order('code'), 'entities') as Ent[];
 }
 
 /** A new key for the helper. Only one helper is active at a time, so older keys stop working. The key is shown once. */
@@ -214,6 +215,11 @@ async function plan(agent: Agent, open: Job[], reports: boolean) {
         await enqueue('bank', e.id, bankVouchersRequest(e.tally_company, e.tally_bank_ledger, recent, todayIST()), 'schedule');
       }
     }
+    // Purchases and journals with a vendor on them, once a day, where vendor bills are drafted here.
+    if (e.tally_post_bills && !open.some(j => j.kind === 'purchases' && j.entity_id === e.id)) {
+      const last = must(await db().from('acc_tally_jobs').select('id').eq('entity_id', e.id).eq('kind', 'purchases').in('status', ['done', 'failed']).gte('finished_at', hoursAgo(20)).limit(1), 'last purchases read') as unknown[];
+      if (!last.length) await enqueue('purchases', e.id, docsRequest(e.tally_company, 'purchase', fyStart(todayIST()), todayIST()), 'schedule');
+    }
     // Sales vouchers, for businesses billed from Accounts OS: compared with the invoice register, and keeps numbering in step.
     if (e.modules?.includes('billing') && !open.some(j => j.kind === 'sales' && j.entity_id === e.id)) {
       const last = must(await db().from('acc_tally_vouchers').select('synced_at').eq('entity_id', e.id).order('synced_at', { ascending: false }).limit(1).maybeSingle(), 'last sales') as { synced_at: string } | null;
@@ -281,6 +287,8 @@ export async function result(agent: Agent, b: { id?: string; ok?: boolean; respo
       await finish({ status: 'done', result: { entries: rows.length, from, to, learned } });
       return { ok: true };
     }
+    if (job.kind === 'purchases') { await finish({ status: 'done', result: await savePurchases(entityId, b.response, job.request, at) }); return { ok: true }; }
+    if (job.kind === 'sample') { await finish({ status: 'done', result: sampleOf(b.response) }); return { ok: true }; }
     if (job.kind === 'sales') {
       const vouchers = parseVouchers(b.response);
       const { from, to } = requestRange(job.request);
@@ -320,6 +328,28 @@ export async function result(agent: Agent, b: { id?: string; ok?: boolean; respo
     await finish({ status: 'failed', error: (e as Error).message.slice(0, 500), result: { sample: b.response.slice(0, 1500) } });
     return { ok: true };
   }
+}
+
+/** How vendors were booked: purchases and journals that carry a creditor, for drafting the next bill (bills.ts). */
+async function savePurchases(entityId: string, xml: string, request: string, at: string) {
+  const creditors = new Set((await allRows<{ name: string }>(() => db().from('acc_tally_ledgers').select('name').eq('entity_id', entityId).ilike('ledger_group', '%creditor%').order('name'), 'creditors')).map(l => l.name));
+  const { from, to } = requestRange(request);
+  // Tally can answer with the whole year whatever dates were asked for.
+  const rows = parseDocs(xml).filter(d => d.date && (!from || d.date >= from) && (!to || d.date <= to))
+    .map(d => ({ d, party: d.rows.find(r => !r.dr && creditors.has(r.ledger))?.ledger || null })).filter(x => x.party);
+  for (let i = 0; i < rows.length; i += 500)
+    must(await db().from('acc_tally_purchases').upsert(rows.slice(i, i + 500).map(({ d, party }) => ({ entity_id: entityId, guid: d.guid, vdate: d.date, vtype: d.vtype, number: d.number, reference: d.reference, party, narration: d.narration, rows: d.rows, cancelled: d.cancelled, synced_at: at })), { onConflict: 'entity_id,guid' }), 'purchases');
+  if (from && to) must(await db().from('acc_tally_purchases').delete().eq('entity_id', entityId).gte('vdate', from).lte('vdate', to).lt('synced_at', at), 'drop old purchases');
+  await audit('tally helper', 'tally.purchases', 'entity', entityId, { entries: rows.length, from, to });
+  return { entries: rows.length, from, to };
+}
+/** A few whole vouchers exactly as Tally holds them, to learn how the office enters them. Read by hand, then deleted. */
+function sampleOf(xml: string) {
+  const all = [...xml.matchAll(/<VOUCHER\b[\s\S]*?<\/VOUCHER>/gi)].map(m => m[0].replace(/\r?\n\s*/g, '').replace(/<([A-Z0-9.:]+)\b[^>]*>\s*<\/\1>/gi, '').replace(/<([A-Z0-9.:]+)\b[^>]*\/>/gi, ''));
+  const keep: string[] = []; let size = 0;
+  const step = Math.max(1, Math.floor(all.length / 30));   // spread over the period
+  for (let i = all.length - 1; i >= 0 && keep.length < 30; i -= step) { if (size + all[i].length > 400e3) break; keep.push(all[i]); size += all[i].length; }
+  return { found: all.length, chars: xml.length, vouchers: keep, ...(all.length ? {} : { start: xml.slice(0, 1500) }) };
 }
 
 /** Invoice numbers Dinesh gave in Tally by hand move the Accounts OS counter past them, so a number is never issued twice. */

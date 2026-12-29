@@ -2,12 +2,14 @@ import { requireUser } from '@/lib/auth';
 import { db, must } from '@/lib/db';
 import { getEntity, Invoice, paymentState } from '@/lib/invoices';
 import { dmy, inr } from '@/lib/money';
+import { salesToPost } from '@/lib/tallydocs';
+import PostSales from './post-sales';
 import { salesVsRegister } from '@/lib/tallyagent';
 
 export const dynamic = 'force-dynamic';
 
 export default async function Invoices({ searchParams }: { searchParams: Promise<{ q?: string; status?: string; from?: string; to?: string }> }) {
-  await requireUser();
+  const u = await requireUser();
   const sp = await searchParams;
   const entity = await getEntity();
   let q = db().from('acc_invoices').select('id,number,seq,invoice_date,period_label,bill_to,taxable,total,paid_amount,status,tax_type').eq('entity_id', entity.id)
@@ -19,11 +21,13 @@ export default async function Invoices({ searchParams }: { searchParams: Promise
   const rows = (must(await q, 'invoices') as Invoice[]).map(r => ({ ...r, total: Number(r.total), taxable: Number(r.taxable), paid_amount: Number(r.paid_amount) }));
   const live = rows.filter(r => r.status === 'sent');
   const tally = await salesVsRegister('FTG').catch(() => null);
+  const sales = await salesToPost('FTG').catch(() => null);
 
   return (
     <>
       <div className="row"><h1>Invoice register</h1><div className="spacer" /><a className="btn" href="/invoices/new">+ One-off invoice</a></div>
       <p className="sub">Every invoice ever made here — nothing is overwritten. Cancelled ones stay, struck through.</p>
+      {sales?.on && sales.lines.length > 0 && <PostSales one={sales.one} canWrite={u.role !== 'viewer'} lines={sales.lines} />}
       {tally && <TallyCheck t={tally} />}
       <form className="card row">
         <input name="q" defaultValue={sp.q} placeholder="Number or member" />

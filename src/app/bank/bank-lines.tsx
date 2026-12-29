@@ -1,12 +1,13 @@
 'use client';
 import { Fragment, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
+import PostRoutine from './post-routine';
 import PostEntry, { type PostState } from './post-entry';
 import { acceptOffersAction, setLedgerAction, setSplitAction } from '@/app/actions';
 import { dmy, inr } from '@/lib/money';
 import { suggestRuleText, type Part, type Suggested } from '@/lib/tally';
 
-type L = { id: string; date: string; description: string; utr: string; counterparty: string | null; deposit: number; withdrawal: number; ledger: string | null; source: string | null; why: string | null; vtype: string; warn: string | null; manual: string | null; split: Part[] | null; suggested: Suggested[] | null; choices: string[]; sheetName: string | null; changed: string | null; offer: { ledger: string; why: string; kind: string } | null; exportedAt: string | null; exportedBy: string | null; post: PostState | null };
+type L = { id: string; date: string; description: string; utr: string; counterparty: string | null; deposit: number; withdrawal: number; ledger: string | null; source: string | null; why: string | null; vtype: string; warn: string | null; manual: string | null; split: Part[] | null; suggested: Suggested[] | null; choices: string[]; sheetName: string | null; changed: string | null; offer: { ledger: string; why: string; kind: string } | null; exportedAt: string | null; exportedBy: string | null; post: PostState | null; routine: string | null };
 
 const SRC: Record<string, string> = { manual: 'chosen', rule: 'remembered', sheet: 'bank sheet', member: 'member', invoice: 'open invoice' };
 
@@ -36,6 +37,7 @@ export default function BankLines({ lines, options, canWrite, types, posting }: 
           <tbody><tr className="grp"><td colSpan={6}><div className="row"><b>{g.title}</b> <span className="small muted">{g.note}</span><div className="spacer" />
             {g.id === 'check' && canWrite && bulk.map(b => <AcceptAll key={b.ledger} {...b} />)}
             {g.id !== 'check' && <button className="btn sm" onClick={() => setOpen({ ...open, [g.id]: !shown(g.id) })}>{shown(g.id) ? 'Hide' : 'Show'}</button>}</div></td></tr></tbody>
+          {g.id === 'ready' && posting && canWrite && <PostRoutine lines={g.rows.filter(l => l.routine && l.ledger && !['queued', 'checking', 'posting', 'verifying', 'unsure', 'failed'].includes(l.post?.status || '')).map(l => ({ id: l.id, date: l.date, description: l.description, ledger: l.ledger!, vtype: l.vtype, amount: l.deposit || l.withdrawal, isIn: l.deposit > 0, why: l.routine! }))} />}
           {shown(g.id) && <tbody>{g.rows.map(l => <Row key={l.id} l={l} canWrite={canWrite} types={types} posting={posting} />)}</tbody>}
         </Fragment>))}
     </table>
@@ -53,7 +55,7 @@ function AcceptAll({ ledger, items }: { ledger: string; items: { id: string; led
 }
 
 function Row({ l, canWrite, types, posting }: { l: L; canWrite: boolean; types: Types; posting: { bank: string } | null }) {
-  const held = !!l.post && ['checking', 'posting', 'verifying', 'unsure'].includes(l.post.status);
+  const held = !!l.post && ['queued', 'checking', 'posting', 'verifying', 'unsure'].includes(l.post.status);
   const usual = l.deposit > 0 ? types.in : types.out;
   const router = useRouter();
   const [busy, start] = useTransition();

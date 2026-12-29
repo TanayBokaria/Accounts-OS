@@ -1,5 +1,6 @@
 // End to end: post entries through the real helper into a stand-in Tally. Needs the mock servers (see HANDOFF, 28 Dec).
-import { cancelPost, startPost, postsFor, setPosting } from '../src/lib/tallypost';
+import { cancelPost, startPost, startPosts, postsFor, setPosting } from '../src/lib/tallypost';
+import { loadBills, newBill, postBill, postSales, readBill, salesToPost, saveBill } from '../src/lib/tallydocs';
 import { exportTally, setLedger } from '../src/lib/bank';
 import { db } from '../src/lib/db';
 let fail = 0;
@@ -7,7 +8,7 @@ const eq = (w: string, g: unknown, x: unknown) => { const ok = JSON.stringify(g)
 const T = 'http://localhost:9000', state = async () => (await fetch(T + '/state')).json() as Promise<{ books: Record<string, { narr: string; rows: string[][]; type: string; date: string; guid: string }[]>; imports: string[] }>;
 const line = async (id: string) => (await db().from('acc_bank_txns').select('*').eq('id', id).single()).data as Record<string, unknown>;
 const seen = async (id: string) => { const l = await line(id), s = l.split as { ledger: string }[] | null, out = Number(l.withdrawal) > 0, tsb = l.id === 'out1'; return { ledger: s ? s.map(p => p.ledger).join(' + ') : String(l.ledger), vtype: tsb ? 'Payment' : out ? 'Bank Payment' : 'Bank Receipt' }; };
-const wait = async (id: string, s = 40) => { for (let i = 0; i < s * 4; i++) { const p = (await postsFor([id])).get(id); if (p && !['checking', 'posting', 'verifying'].includes(p.status)) return [p.status, p.message]; await new Promise(r => setTimeout(r, 250)); } return ['still ' + (await postsFor([id])).get(id)?.status, null]; };
+const wait = async (id: string, s = 40) => { for (let i = 0; i < s * 4; i++) { const p = (await postsFor([id])).get(id); if (p && !['queued', 'checking', 'posting', 'verifying'].includes(p.status)) return [p.status, p.message]; await new Promise(r => setTimeout(r, 250)); } return ['still ' + (await postsFor([id])).get(id)?.status, null]; };
 const go = async (id: string) => { await startPost(id, await seen(id), 'dinesh@x'); return wait(id); };
 const err = async (f: () => Promise<unknown>) => { try { await f(); return 'no error'; } catch (e) { return (e as Error).message; } };
 (async () => {
@@ -30,12 +31,41 @@ const err = async (f: () => Promise<unknown>) => { try { await f(); return 'no e
   await fetch(T + '/open?' + encodeURIComponent('["The Stubborn Baker"]')); const c = await go('closed'); eq('company closed: not sent', [c[0], /Nothing was sent/.test(c[1] || ''), (await state()).imports.some(x => /CLOSED/.test(x))], ['failed', true, false]);
   await fetch(T + '/open?' + encodeURIComponent('["FIND THE GAP","The Stubborn Baker"]'));
   await startPost('race', await seen('race'), 'dinesh@x');
-  eq('one at a time', await err(async () => startPost('rej', await seen('rej'), 'x')), 'Another entry is on its way to Tally. Wait for it to finish, then post this one');
+  eq('same line twice', await err(async () => startPost('race', await seen('race'), 'x')), 'One of these is already on its way to Tally. Reload the page');
+  await startPost('rej', await seen('rej'), 'x'); eq('the next one waits its turn', (await postsFor(['rej'])).get('rej')?.status, 'queued');
   eq('held: ledger cannot change', await err(() => setLedger('race', 'Ms. DORATHY', 'x', null, null)), 'This entry is on its way to Tally. Wait for it to finish');
   eq('held: not in the download', await err(async () => { const r = await exportTally('FTG', '2026-12-25', '2026-12-25', 'x', false); throw new Error(`count ${r.count}`); }), 'count 1');
-  eq('race ends posted', await wait('race'), ['posted', null]);
+  eq('race ends posted', await wait('race'), ['posted', null]); eq('then the waiting one runs', (await wait('rej'))[0], 'failed');
   eq('screen out of date', await err(() => startPost('rej', { ledger: 'Someone else', vtype: 'Bank Receipt' }, 'x')), 'This line changed since the page was opened. Reload and look again');
   await setPosting('FTG', false, 'x'); eq('switched off', await err(async () => startPost('rej', await seen('rej'), 'x')), 'Posting to Tally is turned off for this business'); await setPosting('FTG', true, 'x');
-  s = await state(); const all = Object.values(s.books).flat().map(x => x.narr).filter(x => !/CASH|EMI/.test(x)); eq('nothing twice in Tally', new Set(all).size, all.length);
+  // Several routine lines, one approval
+  const rz = async (ids: string[]) => ids.map(id => ({ id, ledger: 'Razorpay', vtype: 'Bank Receipt' }));
+  eq('not routine: refused together', /not routine/.test(await err(async () => startPosts([...await rz(['rz1']), { id: 'rej', ...await seen('rej') }], 'x'))), true);
+  await startPosts(await rz(['rz1', 'rz2', 'rz3']), 'dinesh@x');
+  eq('three together', [await wait('rz1'), await wait('rz2'), await wait('rz3')], [['posted', null], ['posted', null], ['posted', null]]);
+  await startPosts(await rz(['rz4', 'rz5']), 'dinesh@x');
+  eq('one fails: the rest are not sent', [(await wait('rz4'))[0], await wait('rz5'), (await state()).imports.some(x => /PAYMENT5/.test(x))], ['failed', ['failed', 'Not sent: an entry approved with this one needs a look first'], false]);
+  // Invoices
+  const inv = async () => (await salesToPost('FTG'))!, waitDoc = async (id: string, by: 'invoice_id' | 'bill_id') => { for (let i = 0; i < 160; i++) { const p = (await postsFor([id], by)).get(id); if (p && !['queued', 'checking', 'posting', 'verifying'].includes(p.status)) return [p.status, p.message]; await new Promise(r => setTimeout(r, 250)); } return ['timeout', null]; };
+  let sl = await inv(); eq('invoices waiting', [sl.one, sl.lines.map(l => [l.number, l.problem])], [true, [['FTG/401/26-27', null], ['FTG/402/26-27', null], ['FTG/403/26-27', null], ['FTG/404/26-27', 'Not in Tally: Nobody Here'], ['FTG/405/26-27', null]]]);
+  eq('first one alone', /Post one invoice first/.test(await err(() => postSales('FTG', [{ id: 'i1', total: 11800 }, { id: 'i3', total: 5900 }], 'x'))), true);
+  eq('total changed', /changed since/.test(await err(() => postSales('FTG', [{ id: 'i1', total: 1 }], 'x'))), true);
+  await postSales('FTG', [{ id: 'i1', total: 11800 }], 'dinesh@x'); eq('invoice posted', await waitDoc('i1', 'invoice_id'), ['posted', null]);
+  const sv = (await state()).books['FIND THE GAP'].find(x => (x as unknown as { num: string }).num === 'FTG/401/26-27')!; eq('  as approved', sv.rows, [['Ms. DORATHY', '-11800.00'], ['Antispot Coworking Membership-Rent Income', '10000.00'], ['Output CGST @ 9%', '900.00'], ['Output SGST @ 9%', '900.00']]);
+  sl = await inv(); eq('leaves the list; now several at once', [sl.one, sl.lines.length], [false, 4]);
+  await postSales('FTG', [{ id: 'i2', total: 5900 }, { id: 'i3', total: 5900 }], 'dinesh@x');
+  const had = await waitDoc('i2', 'invoice_id'); eq('entered by hand before: not sent, difference shown', [had[0], /already had this invoice.*differs from here/.test(had[1] || '')], ['already', true]);
+  eq('the next one still goes', await waitDoc('i3', 'invoice_id'), ['posted', null]);
+  // Vendor bill
+  const nb = await newBill('FTG', { name: 'bill.jpg', mime: 'image/jpeg', size: 1000, sha256: 'a'.repeat(64) }, 'dinesh@x'); await readBill(nb.id, 'dinesh@x');
+  let bl = (await loadBills('FTG')).bills[0]; eq('bill drafted', [bl.status, bl.draft?.party, bl.draft?.vtype, bl.draft?.rows.length], ['check', 'Cool Air Services Pvt Ltd', 'Journal', 4]);
+  eq('same file again', await err(() => newBill('FTG', { name: 'b.jpg', mime: 'image/jpeg', size: 1000, sha256: 'a'.repeat(64) }, 'x')), 'This file was added before');
+  eq('a ledger Tally lacks', await err(() => saveBill(nb.id, { party: 'Nope', date: '2026-12-20', vtype: 'Journal', narration: '', bill_no: 'CA/101', rows: bl.draft!.rows }, 'x')), 'Not in Tally: Nope');
+  await postBill(nb.id, { party: 'Cool Air Services Pvt Ltd', amount: 11600 }, false, 'dinesh@x'); eq('bill posted', await waitDoc(nb.id, 'bill_id'), ['posted', null]);
+  bl = (await loadBills('FTG')).bills[0]; eq('  bill settled', bl.status, 'posted');
+  const n2 = await newBill('FTG', { name: 'photo.jpg', mime: 'image/jpeg', size: 1000, sha256: 'b'.repeat(64) }, 'x'); await readBill(n2.id, 'x'); const b2 = (await loadBills('FTG')).bills.find(b => b.id === n2.id)!;
+  eq('second photo of it: warned', b2.draft!.notes[0].text, 'Bill CA/101 from this vendor was added before and is in Tally');
+  await postBill(n2.id, { party: 'Cool Air Services Pvt Ltd', amount: 11600 }, false, 'x'); eq('  and not sent', (await waitDoc(n2.id, 'bill_id'))[0], 'already');
+  s = await state(); const all = Object.values(s.books).flat().map(x => x.narr).filter(x => !/CASH|EMI|Coworking Membership/.test(x)); eq('nothing twice in Tally', new Set(all).size, all.length);
   void cancelPost; console.log(fail ? `\n${fail} failed` : '\nall posting tests passed'); process.exit(fail ? 1 : 0);
 })();

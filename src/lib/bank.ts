@@ -10,6 +10,7 @@ import { learningPairs, matchLines, type Entry as TallyEntry } from './banklearn
 import { heldLines } from './tallypost';
 import { hinter, payerHidden, type Hint } from './hints';
 import { cleanPayments, mailHints, type PayMail } from './mailpay';
+import { routineIds, type PastEntry } from './routine';
 import { scoreboard, suggestionOf, type Scored } from './score';
 import { addDays, todayIST } from './money';
 import type { Entity } from './billing';
@@ -143,6 +144,15 @@ export async function keepSuggestions(entityId: string, ids: string[]) {
     for (const [k, g] of groups) must(await db().from('acc_bank_txns').update({ suggestion: JSON.parse(k) }).in('id', g).is('suggestion', null), 'keep suggestion');
     return [...groups.values()].flat().length;
   } catch (err) { console.error('scorecard:', (err as Error).message); return 0; }
+}
+
+/** Lines that may be posted together with one approval (routine.ts), with the reason for each. */
+export async function routineLines(code: string, lines: Resolved[]): Promise<Map<string, string>> {
+  if (!lines.some(l => l.source === 'rule' && !l.exported_at && !l.warn)) return new Map();
+  const e = await ent(code);
+  const rules = must(await db().from('acc_ledger_rules').select('id,match_text,direction,ledger,voucher_type').eq('entity_id', e.id).neq('ledger', ''), 'rules') as Rule[];
+  const past = (await allRows<PastEntry>(() => db().from('acc_tally_bank_entries').select('guid,narration,vtype,amount_in,amount_out,ledgers,cancelled').eq('entity_id', e.id).gte('vdate', addDays(todayIST(), -HINT_DAYS)).order('vdate').order('guid'), 'past entries')).map(p => ({ ...p, amount_in: Number(p.amount_in), amount_out: Number(p.amount_out) }));
+  return routineIds(lines, rules, past);
 }
 
 const HINT_DAYS = 180;

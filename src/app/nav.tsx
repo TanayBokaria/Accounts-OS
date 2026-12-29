@@ -4,8 +4,8 @@ import { usePathname } from 'next/navigation';
 
 // One section per business. FTG keeps its original URLs; other businesses live under /<code>.
 const SECTIONS: { label: string; links: [string, string][] }[] = [
-  { label: 'Find The Gap', links: [['/', 'This month'], ['/invoices', 'Invoices'], ['/dues', 'Dues'], ['/bank', 'Bank → Tally'], ['/members', 'Members']] },
-  { label: 'The Stubborn Baker', links: [['/tsb/bank', 'Bank → Tally']] },
+  { label: 'Find The Gap', links: [['/', 'This month'], ['/invoices', 'Invoices'], ['/dues', 'Dues'], ['/bank', 'Bank'], ['/bills', 'Bills'], ['/members', 'Members']] },
+  { label: 'The Stubborn Baker', links: [['/tsb/bank', 'Bank'], ['/tsb/bills', 'Bills']] },
 ];
 
 /** Desktop: one row of links. Phones: a Menu button that opens a full-screen list. */
