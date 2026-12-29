@@ -2,7 +2,7 @@
 
 Keep this file current. Anyone (person or Claude session) picking up the work starts here, then reads `CLAUDE.md` for the rules.
 
-_Last updated: 28 Dec 2026_
+_Last updated: 29 Dec 2026_
 
 ## What this is
 Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS. It replaces Dinesh's AutoCrat mail-merge and the invoices he types by hand. Dinesh approves every invoice before it goes out (Tanay's rule).
@@ -33,7 +33,7 @@ Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS.
 | Statements 30 Nov – 10 Dec backfilled into `acc_bank_txns`, all days add up | ✅ 11 Dec |
 | Works on phones and tablets (Menu button below 1100px, tables become cards on phones, fixed Approve/Send bar, home-screen icon) | ✅ 18 Dec |
 | **Tally helper, stage 1 (read only)**: PowerShell helper 1.3.0 on Dinesh's PC (ports 9000/9001, 10–6 Mon–Sat) reads companies, ledgers, debtor balances, sales and bank vouchers; learns ledger rules after each bank read. See `docs/tally-helper.md` | ✅ installed and running since 21 Dec |
-| **Tally helper, stage 2 (post approved entries straight into Tally)** | ✅ live for FTG and TSB from 28 Dec 2026 evening (helper 1.4.0), one entry at a time, off switch per business in Settings → Tally. First real entry not posted yet: watch it |
+| **Tally helper, stage 2 (post approved entries straight into Tally)** | ✅ live for FTG and TSB from 28 Dec 2026 evening (helper 1.4.0), one entry at a time, off switch per business in Settings → Tally. 21 entries posted and read back correctly on day one (29 Dec) |
 | **The Stubborn Baker (TSB)**: second business (migration 0006), own nav section, Bank → Tally at `/tsb/bank` | ✅ live 21 Dec: account 000563700001813 set; statements auto-forwarded from tanvi.bokaria@gmail.com to tanay@findthegap.in, opened by n8n with TSB's password and sent to Accounts OS only (never Dinesh's FTG sheet); 88 ledger rules (86 learned from Tally); 1–20 Dec backfilled. First forwarded statement confirmed end to end 22 Dec; 122+ ledger rules |
 
 ## Waiting on (23 Dec 2026)
@@ -364,3 +364,6 @@ Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS.
   - TSB's Tally numbers vouchers itself (843, 844…) and ignores ours, so matching is by narration, never by number.
   - The helper checks in every 10 s for 10 minutes after someone who can work opens the Bank page (`wake_until`), else every 3 minutes.
   - **Tests:** `scripts/test-tally.ts` (XML), and `scripts/test-post.ts` end to end with the real `helper.ps1` against a stand-in Tally that keeps vouchers (mock servers were in the session's workspace, not the repo). Not yet run against a real TallyPrime.
+- **29 Dec 2026: first day of Post to Tally.** Dinesh posted 21 entries (20 TSB, 1 FTG), all read back as approved, none twice, no errors; about 25–45 s each.
+  - **Fault found:** a TSB ₹1 UPI settlement (26 Dec) was marked "already in Tally" when it isn't. Tally answers the check with the whole year, whatever dates are asked, and settlement narrations repeat one account number (115063600001082), so July's matched. The monthly car loan EMI (same narration each month) would have done the same on 15 Jan.
+  - **Fix:** `paymentRef()` in `statement.ts` counts only an RRN, UTR or UPI number as a payment's own reference, and the check looks only ±10 days. Everything else goes through `matchLines` (±5 days, one to one). Live with the 29 Dec evening build; the ₹1 line is put back to pending then.

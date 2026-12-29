@@ -7,7 +7,7 @@ import 'server-only';
 import { audit, db, must } from './db';
 import { addDays, todayIST } from './money';
 import { matchLines, type Entry } from './banklearn';
-import { utrOf } from './statement';
+import { paymentRef } from './statement';
 import { bankVouchersRequest, findPosted, importAnswer, parseBankEntries, voucherDiff, voucherImport, type BankEntry, type Voucher } from './tallyxml';
 
 export const ACTIVE = ['checking', 'posting', 'verifying'], HELD = [...ACTIVE, 'unsure'];
@@ -116,7 +116,7 @@ export async function postResult(j: PostJob, xml: string | null, error: string |
   }
   if (p.status !== 'verifying') return;
   if (!entries) { await step(p, 'unsure', { message: `Sent, but Tally could not be read afterwards (${error || 'no answer'}). Look in Tally or press Check again` }); return; }
-  const hit = findPosted(v, entries, p.before_guids || [], utrOf(v.narration));
+  const hit = findPosted(v, entries, p.before_guids || [], paymentRef(v.narration));
   if (hit.length > 1) { await markLine(p, p.requested_by); await step(p, 'posted', { tally_guid: hit[0].guid, message: `Tally has this entry ${hit.length} times. Delete the extra one in Tally` }); return; }
   if (!hit.length) { await step(p, 'failed', { message: `Not saved in Tally. ${p.message ? `${p.message.replace(/([^.!?])$/, '$1.')} ` : ''}You can try again` }); return; }
   const diff = voucherDiff(v, hit[0]), at = new Date().toISOString(), x = hit[0];
@@ -130,7 +130,10 @@ const markLine = async (p: Post, by: string) => must(await db().from('acc_bank_t
 
 /** Does Tally have this bank line? Judged with the days' other lines, so two equal payments are told apart. */
 async function inTally(p: Post, entries: BankEntry[]) {
-  if (utrOf(p.voucher.narration) && findPosted(p.voucher, entries, [], utrOf(p.voucher.narration)).length) return true;   // the bank's own reference settles it
+  // The payment's own reference settles it. Only a real one, and only around the date: Tally can answer with the whole year, and
+  // on 29 Dec 2026 a ₹1 UPI settlement was taken for the one of July, which carries the same account number.
+  const ref = paymentRef(p.voucher.narration), near = entries.filter(x => x.date && x.date >= addDays(p.voucher.date, -10) && x.date <= addDays(p.voucher.date, 10));
+  if (ref && findPosted(p.voucher, near, [], ref).length) return true;
   const rows = must(await db().from('acc_bank_txns').select('id,txn_date,description,deposit,withdrawal,exported_at').eq('entity_id', p.entity_id).gte('txn_date', addDays(p.voucher.date, -6)).lte('txn_date', addDays(p.voucher.date, 6)).order('txn_date').order('id'), 'days around') as { id: string; txn_date: string; description: string; deposit: number; withdrawal: number; exported_at: string | null }[];
   // Lines already settled claim their vouchers first.
   const t = rows.map(r => ({ ...r, deposit: Number(r.deposit), withdrawal: Number(r.withdrawal) }));

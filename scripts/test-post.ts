@@ -26,6 +26,7 @@ const err = async (f: () => Promise<unknown>) => { try { await f(); return 'no e
   eq('different ledger saved', await go('wrong'), ['posted', 'In Tally, but it differs from what was approved: ledger Suspense 900.00. Correct it in Tally']);
   eq('cash deposit 1 of 2', await go('cashA'), ['posted', null]); eq('cash deposit 2, same amount and words', await go('cashB'), ['posted', null]);
   eq('  both in Tally', (await state()).books['FIND THE GAP'].filter(x => /CASH/.test(x.narr)).map(x => x.rows[0][0]), ['Ms. DORATHY', 'Co-Workings URP Customer']);
+  eq('monthly EMI with last month’s in Tally', await go('emi'), ['posted', null]); eq('settlement with an old one in Tally', await go('settle'), ['posted', null]);
   await fetch(T + '/open?' + encodeURIComponent('["The Stubborn Baker"]')); const c = await go('closed'); eq('company closed: not sent', [c[0], /Nothing was sent/.test(c[1] || ''), (await state()).imports.some(x => /CLOSED/.test(x))], ['failed', true, false]);
   await fetch(T + '/open?' + encodeURIComponent('["FIND THE GAP","The Stubborn Baker"]'));
   await startPost('race', await seen('race'), 'dinesh@x');
@@ -35,6 +36,6 @@ const err = async (f: () => Promise<unknown>) => { try { await f(); return 'no e
   eq('race ends posted', await wait('race'), ['posted', null]);
   eq('screen out of date', await err(() => startPost('rej', { ledger: 'Someone else', vtype: 'Bank Receipt' }, 'x')), 'This line changed since the page was opened. Reload and look again');
   await setPosting('FTG', false, 'x'); eq('switched off', await err(async () => startPost('rej', await seen('rej'), 'x')), 'Posting to Tally is turned off for this business'); await setPosting('FTG', true, 'x');
-  s = await state(); const all = Object.values(s.books).flat().map(x => x.narr).filter(x => !/CASH/.test(x)); eq('nothing twice in Tally', new Set(all).size, all.length);
+  s = await state(); const all = Object.values(s.books).flat().map(x => x.narr).filter(x => !/CASH|EMI/.test(x)); eq('nothing twice in Tally', new Set(all).size, all.length);
   void cancelPost; console.log(fail ? `\n${fail} failed` : '\nall posting tests passed'); process.exit(fail ? 1 : 0);
 })();

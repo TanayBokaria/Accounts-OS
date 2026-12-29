@@ -33,6 +33,13 @@ export function joinWrapped(parts: string[]): string {
   return out;
 }
 
+/** The reference only when it belongs to one payment (IMPS RRN, NEFT/RTGS UTR, UPI number). Loan and settlement account numbers,
+ *  which come back every month, are not references. */
+export function paymentRef(desc: string): string | null {
+  const c = desc.replace(/\s+/g, '');
+  return /RRN:?\d{9,}/i.test(c) || /^(NEFT|RTGS)(Cr|Dr)?-[^-]*-.*-[A-Z0-9]{10,}$/i.test(c) || /UPI\/(CR|DR)?\/?\d{12}(?!\d)/i.test(c) ? utrOf(desc) : null;
+}
+
 export function utrOf(desc: string): string | null {
   const c = desc.replace(/\s+/g, '');
   let m = c.match(/RRN:?(\d{9,})/i);                                  // IMPS

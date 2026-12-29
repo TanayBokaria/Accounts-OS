@@ -1,4 +1,5 @@
 // Tally XML: requests stay read-only, and answers in the shapes TallyPrime sends parse correctly.
+import { paymentRef } from '../src/lib/statement';
 import { findPosted, importAnswer, voucherDiff, voucherImport, type Voucher, amount, balancesRequest, bankVouchersRequest, parseBankEntries, companiesRequest, esc, invoiceNo, ledgersRequest, parseVouchers, requestRange, salesRequest, matchCompany, parseCompanies, parseLedgers, tallyError, unesc } from '../src/lib/tallyxml';
 import { hinter } from '../src/lib/hints';
 import { scoreboard, suggestionOf, verdict } from '../src/lib/score';
@@ -214,6 +215,7 @@ eq('bank request: Export only, bank-type vouchers', /<TALLYREQUEST>Export<\/TALL
   const e = { guid: 'g', date: v.date, vtype: v.vtype, number: '7', narration: v.narration, cancelled: false, amountIn: 100.1, amountOut: 0, ledgers: [{ ledger: 'R', amount: 40.05 }, { ledger: 'P & Q', amount: 60.05 }] };
   eq('read back: same', [findPosted(v, [e], []).length, voucherDiff(v, e)], [1, []]);
   eq('read back: was there before / cancelled / other amount', [findPosted(v, [e], ['g']).length, findPosted(v, [{ ...e, cancelled: true }], []).length, findPosted(v, [{ ...e, amountIn: 100 }], []).length], [0, 0, 0]);
+  eq('own reference or not', ['IMPS/NA/X/RRN:635865170353/76', 'NEFT Cr-HDFC0000240-A B-FTG-HDFCH01477302251', 'UPI/672637854858/From:x@y', 'EMI_ALN000502000124_FIND THEGAP', '115063600001082/891421055 UPI Collection Settlement/THE STUBBORNBA/CBS PAYABLE ACC', 'CASH DEP-SELF'].map(paymentRef), ['635865170353', 'HDFCH01477302251', '672637854858', null, null, null]);
   eq('read back: differences named', voucherDiff(v, { ...e, date: '2026-12-28', vtype: 'Journal' }), ['date 2026-12-28', 'voucher type Journal']);
 }
 
