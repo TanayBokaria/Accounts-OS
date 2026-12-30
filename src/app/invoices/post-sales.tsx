@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { cancelPostAction, docStatusAction, postSalesAction, recheckPostAction } from '@/app/actions';
-import { active, STEP } from '@/app/bank/post-entry';
+import { active, stepText } from '@/app/bank/post-entry';
 import { dmy, inr } from '@/lib/money';
 import type { SaleLine } from '@/lib/tallydocs';
 
@@ -43,7 +43,7 @@ export default function PostSales({ lines, one, canWrite }: { lines: SaleLine[];
           <td style={{ width: 28 }}>{canWrite && free.includes(l) && <input type="checkbox" aria-label={`Post ${l.number}`} checked={sel.has(l.id)} onChange={() => toggle(l.id)} />}</td>
           <td><a className="mono" href={`/invoices/${l.id}`}>{l.number}</a> · {l.member} <span className="small muted">{dmy(l.date)}</span> {v && <button className="btn sm" onClick={() => setOpen(open === l.id ? null : l.id)}>{open === l.id ? 'Hide entry' : 'See entry'}</button>}
             {l.problem && <span className="flag warn">{l.problem}</span>}
-            {active(s?.status) && <div className="small"><b>{STEP[s!.status]}</b>{canWrite && l.post && s!.status !== 'verifying' && <button className="btn sm" style={{ marginLeft: 6 }} disabled={busy} onClick={() => act(() => cancelPostAction(l.post!.id))}>Stop</button>}</div>}
+            {active(s?.status) && <div className="small"><b>{stepText(s)}</b>{canWrite && l.post && s!.status !== 'verifying' && <button className="btn sm" style={{ marginLeft: 6 }} disabled={busy} onClick={() => act(() => cancelPostAction(l.post!.id))}>Stop</button>}</div>}
             {s && !active(s.status) && s.message && <span className="flag warn">{s.message}</span>}
             {s?.status === 'unsure' && canWrite && l.post && <button className="btn sm" disabled={busy} onClick={() => act(() => recheckPostAction(l.post!.id))}>Check again</button>}
             {open === l.id && v && <div className="small" style={{ margin: '6px 0' }}>

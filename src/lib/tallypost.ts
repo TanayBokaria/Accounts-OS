@@ -14,7 +14,7 @@ import { beforeDocs, docDiff, docImport, docsRequest, findDoc, findPostedDoc, pa
 import { bankVouchersRequest, findPosted, importAnswer, parseBankEntries, voucherDiff, voucherImport, type BankEntry, type Voucher } from './tallyxml';
 
 export const ACTIVE = ['checking', 'posting', 'verifying'], HELD = ['queued', ...ACTIVE, 'unsure'];
-const DAILY_LIMIT = 150, BATCH_MAX = 60, WAKE_MIN = 10, FRESH_MIN = 5;
+const DAILY_LIMIT = 150, BATCH_MAX = 60, WAIT_H = 12, WAKE_MIN = 10, FRESH_MIN = 5;
 type Kind = 'bank' | 'sale' | 'purchase';
 export type Post = { id: string; entity_id: string; kind: Kind; txn_id: string | null; invoice_id: string | null; bill_id: string | null; batch: string | null; status: string; voucher: Voucher | DocVoucher; before_guids: string[] | null; tally_guid: string | null; message: string | null; requested_by: string; created_at: string; updated_at: string };
 type Ent = { id: string; code: string; tally_company: string | null; tally_bank_ledger: string | null; tally_post: boolean; tally_post_sales: boolean; tally_post_bills: boolean; tally_receipt_type: string; tally_payment_type: string };
@@ -28,7 +28,7 @@ const isDoc = (p: Post): p is Post & { voucher: DocVoucher } => p.kind !== 'bank
 /** Move a post on, only from the step it is known to be in. False when something else moved it first. */
 async function step(p: Post, to: string, patch: Partial<Post> = {}) {
   const r = must(await db().from('acc_tally_posts').update({ status: to, updated_at: new Date().toISOString(), ...patch }).eq('id', p.id).eq('status', p.status).select('id'), 'post step') as unknown[];
-  if (r.length && !ACTIVE.includes(to)) {
+  if (r.length && !ACTIVE.includes(to) && to !== 'queued') {
     await audit(p.requested_by, `tally.post.${to}`, ...thing(p), { post: p.id, voucher: p.voucher, message: patch.message ?? null, guid: patch.tally_guid ?? null });
     // Anything that needs a look holds back the rest of what was approved with it.
     if (p.batch && (to === 'failed' || to === 'unsure' || (to === 'posted' && patch.message))) await stopBatch(p.batch, 'Not sent: an entry approved with this one needs a look first');
@@ -39,17 +39,43 @@ async function step(p: Post, to: string, patch: Partial<Post> = {}) {
 async function stopBatch(batch: string, why: string) {
   return (must(await db().from('acc_tally_posts').update({ status: 'failed', message: why, updated_at: new Date().toISOString() }).eq('batch', batch).eq('status', 'queued').select('id'), 'stop the rest') as unknown[]).length;
 }
+/** The company isn't open in the Tally we can reach. Nothing was sent, so the entry can simply wait for it. */
+const NOT_OPEN = /is not open in Tally|Tally is not answering/i;
+const openCompanies = async () => (must(await db().from('acc_tally_agents').select('companies').is('revoked_at', null).order('created_at', { ascending: false }).limit(1).maybeSingle(), 'open companies') as { companies: string[] | null } | null)?.companies ?? null;
+const waitText = (company: string) => `Waiting: ${company} is not open in Tally. This goes by itself once it is`;
+/** Put an entry back in line until its company is open again. */
+async function waitForCompany(p: Post, e: Ent) {
+  const open = await openCompanies();
+  if (open?.includes(e.tally_company!)) must(await db().from('acc_tally_agents').update({ companies: open.filter(c => c !== e.tally_company) }).is('revoked_at', null), 'company closed');
+  await step(p, 'queued', { message: waitText(e.tally_company!) });
+}
+/** These companies are open (again): go on with what waits for them, and settle what could not be read back. */
+export async function resumePosts(companies: string[]) {
+  const waiting = must(await db().from('acc_tally_posts').select('*').in('status', ['queued', 'unsure']).gte('created_at', new Date(Date.now() - 24 * 3600e3).toISOString()).order('created_at').limit(300), 'waiting posts') as Post[];
+  for (const id of new Set(waiting.map(w => w.entity_id))) {
+    const e = await entById(id);
+    if (!e.tally_company || !companies.includes(e.tally_company)) continue;
+    const lost = waiting.find(w => w.entity_id === id && w.status === 'unsure' && NOT_OPEN.test(w.message || ''));
+    if (lost) await recheckPost(lost.id).catch(() => {}); else await advance(id);   // reading only; the queue goes on when it settles
+  }
+}
+
 /** Start the next waiting entry, unless one is on its way. The unique index lets only one of two callers through. */
 async function advance(entityId: string): Promise<void> {
   const busy = must(await db().from('acc_tally_posts').select('id').eq('entity_id', entityId).in('status', ACTIVE).limit(1), 'busy') as unknown[];
   if (busy.length) return;
   const next = (must(await db().from('acc_tally_posts').select('*').eq('entity_id', entityId).eq('status', 'queued').order('created_at').order('id').limit(1), 'next') as Post[])[0];
   if (!next) return;
-  const r = await db().from('acc_tally_posts').update({ status: 'checking', updated_at: new Date().toISOString() }).eq('id', next.id).eq('status', 'queued').select('id');
+  const e = await entById(entityId), open = await openCompanies();
+  if (open && e.tally_company && !open.includes(e.tally_company)) {
+    must(await db().from('acc_tally_posts').update({ message: waitText(e.tally_company) }).eq('entity_id', entityId).eq('status', 'queued'), 'say why');
+    await wakeHelper(); return;
+  }
+  const r = await db().from('acc_tally_posts').update({ status: 'checking', message: null, updated_at: new Date().toISOString() }).eq('id', next.id).eq('status', 'queued').select('id');
   if (r.error?.code === '23505' || (!r.error && !r.data?.length)) return;
   if (r.error) throw new Error('next post: ' + r.error.message);
-  const p = { ...next, status: 'checking' };
-  try { await job(p, 'postcheck', readAround(await entById(entityId), p)); } catch { await step(p, 'failed', { message: 'Could not start. Nothing was sent' }); }
+  const p = { ...next, status: 'checking', message: null };
+  try { await job(p, 'postcheck', readAround(e, p)); } catch { await step(p, 'failed', { message: 'Could not start. Nothing was sent' }); }
   await wakeHelper();
 }
 const job = async (p: Post, kind: 'postcheck' | 'post', request: string) => must(await db().from('acc_tally_jobs').insert({ kind, entity_id: p.entity_id, request, requested_by: p.requested_by, post_id: p.id }), 'post job');
@@ -154,12 +180,14 @@ export async function postResult(j: PostJob, xml: string | null, error: string |
   if (!p) return;
   if (j.kind === 'post') {
     if (p.status !== 'posting') return;
+    if (xml === null && NOT_OPEN.test(error || '')) { await waitForCompany(p, await entById(p.entity_id)); return; }
     // These mean it never reached Tally. Anything else might have, so look.
-    if (xml === null && /is not open in Tally|Refused by the helper|Tally is not answering/i.test(error || '')) { await step(p, 'failed', { message: `Nothing was sent: ${error}` }); return; }
+    if (xml === null && /Refused by the helper/i.test(error || '')) { await step(p, 'failed', { message: `Nothing was sent: ${error}` }); return; }
     const said = xml === null ? null : importAnswer(xml).error;
     await verify(p, xml === null ? (error || 'No answer') : said && (/^Tally /.test(said) ? said : `Tally said: ${said}`));
     return;
   }
+  if (p.status === 'checking' && xml === null && NOT_OPEN.test(error || '')) { await waitForCompany(p, await entById(p.entity_id)); return; }
   if (isDoc(p)) return docResult(p, xml, error);
   const e = await entById(p.entity_id), v = p.voucher as Voucher;
   let entries: BankEntry[] | null = null;
@@ -239,6 +267,8 @@ export async function settleLost(lost: PostJob[]) {
     const open = must(await db().from('acc_tally_jobs').select('id').eq('post_id', p.id).in('status', ['queued', 'running']).limit(1), 'open job') as unknown[];
     if (!open.length) await step(p, p.status === 'checking' ? 'failed' : 'unsure', { message: p.status === 'checking' ? 'Nothing was sent: the check did not finish' : 'The PC stopped part-way. Press Check again' });
   }
+  // Waited all day for a company that never opened: let it go, so it doesn't surprise anyone tomorrow.
+  must(await db().from('acc_tally_posts').update({ status: 'failed', message: `Not sent: it waited ${WAIT_H} hours for the company to be opened in Tally. Post it again` }).eq('status', 'queued').lt('created_at', new Date(Date.now() - WAIT_H * 3600e3).toISOString()), 'waited too long');
   const waiting = must(await db().from('acc_tally_posts').select('entity_id').eq('status', 'queued').limit(200), 'waiting') as { entity_id: string }[];
   for (const id of new Set(waiting.map(w => w.entity_id))) await advance(id);
 }

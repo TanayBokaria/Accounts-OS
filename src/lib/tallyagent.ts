@@ -6,7 +6,7 @@ import { allRows, audit, db, must } from './db';
 import { balancesRequest, bankVouchersRequest, companiesRequest, parseBankEntries, fyStart, invoiceNo, ledgersRequest, matchCompany, parseCompanies, parseLedgers, parseVouchers, requestRange, salesRequest } from './tallyxml';
 import { suggestLedger } from './ledgermatch';
 import { docsRequest, parseDocs } from './tallydoc';
-import { postResult, readyToSend, settleLost, wakeHelper } from './tallypost';
+import { postResult, readyToSend, resumePosts, settleLost, wakeHelper } from './tallypost';
 
 // The Tally helper on Dinesh's PC. It polls POST /api/tally/export?action=poll every minute while the PC is on,
 // runs the jobs it is given against TallyPrime (localhost:9000), and posts Tally's raw answer to ?action=result.
@@ -138,7 +138,7 @@ export async function poll(agent: Agent, info: { version?: string; host?: string
     last_seen: now, version: String(info.version || '').slice(0, 20) || null, host: String(info.host || '').slice(0, 80) || null, tally_up: tallyUp, tally_info: String(info.tallyInfo || '').slice(0, 300) || null,
     ...(companies && tallyUp ? { companies, companies_at: now } : {}),
   }).eq('id', agent.id), 'check in');
-  if (companies && tallyUp) { agent.companies = companies; if (companiesChanged) await linkCompanies(companies); }
+  if (companies && tallyUp) { agent.companies = companies; if (companiesChanged) { await linkCompanies(companies); await resumePosts(companies); } }
 
   // A helper that has just started can't still be working on anything: whatever it had is lost (PC switched off,
   // helper updated), so hand it out again now rather than waiting for the 10-minute timeout.
@@ -163,7 +163,9 @@ export async function poll(agent: Agent, info: { version?: string; host?: string
     await dropLost(lost);
     if (moved) open = await openJobs();
   }
-  if (!tallyUp) return { jobs: [], next: 60, note: 'Tally is not answering on this PC' };
+  const looking = await lookAgain(agent, tallyUp, now);
+  if (!tallyUp) return { jobs: looking.job ? [looking.job] : [], next: looking.wanted ? 30 : 60, note: 'Tally is not answering on this PC' };
+  if (looking.job) return { jobs: [looking.job], next: 5 };
   if (planDue) await plan(agent, open, reports);
 
   // Hand out the oldest queued jobs.
@@ -180,7 +182,29 @@ export async function poll(agent: Agent, info: { version?: string; host?: string
   // Nothing to do: check back in 3 minutes (fewer Vercel calls; a Refresh waits at most that long).
   // While someone is posting, or has the Bank page open, every few seconds.
   const awake = !!agent.wake_until && agent.wake_until > now;
-  return { jobs, next: posting ? 2 : jobs.length ? 5 : awake ? 10 : 180, ...(newer(HELPER_VERSION, info.version) ? { update: { version: HELPER_VERSION } } : {}) };
+  return { jobs, next: posting ? 2 : jobs.length ? 5 : awake ? 10 : looking.wanted ? 45 : 180, ...(newer(HELPER_VERSION, info.version) ? { update: { version: HELPER_VERSION } } : {}) };
+}
+
+/** A company someone needs isn't open: have the helper look at its Tally windows again every 45 seconds, rather than every 10 minutes. */
+async function lookAgain(agent: Agent, tallyUp: boolean, now: string) {
+  const missing = (await entities()).filter(e => e.tally_company && (e.tally_post || e.tally_post_sales || e.tally_post_bills) && (!tallyUp || (agent.companies && !agent.companies.includes(e.tally_company))));
+  if (!missing.length) return { wanted: false, job: null };
+  const awake = !!agent.wake_until && agent.wake_until > now;
+  const held = must(await db().from('acc_tally_posts').select('id').in('entity_id', missing.map(e => e.id)).in('status', ['queued', 'checking', 'posting', 'verifying']).limit(1), 'waiting posts') as unknown[];
+  if (!awake && !held.length) return { wanted: false, job: null };
+  const recent = must(await db().from('acc_tally_jobs').select('id').eq('kind', 'companies').gte('created_at', new Date(Date.now() - 45e3).toISOString()).limit(1), 'last look') as unknown[];
+  if (recent.length) return { wanted: true, job: null };
+  const j = must(await db().from('acc_tally_jobs').insert({ kind: 'companies', entity_id: null, request: companiesRequest(), requested_by: 'looking for a company', status: 'running', picked_at: now, agent_id: agent.id, attempts: 1 }).select('id,request').single(), 'look again') as { id: string; request: string };
+  return { wanted: true, job: { id: j.id, request: j.request } };
+}
+
+/** What to tell people while a company can't be reached; null when all is well or the PC is off. */
+export async function notOpenNote(tallyCompany: string | null) {
+  if (!tallyCompany) return null;
+  const a = await activeAgent();
+  if (!a || !isOnline(a)) return null;
+  if (a.tally_up === false) return { company: tallyCompany, tally: false };
+  return a.companies && !a.companies.includes(tallyCompany) ? { company: tallyCompany, tally: true } : null;
 }
 
 /** Work the helper took and never answered. For a voucher, the next step is to look in Tally. */
@@ -267,6 +291,7 @@ export async function result(agent: Agent, b: { id?: string; ok?: boolean; respo
       const companies = parseCompanies(b.response);
       must(await db().from('acc_tally_agents').update({ companies, companies_at: new Date().toISOString() }).eq('id', agent.id), 'companies');
       const linked = await linkCompanies(companies);
+      if (companies.length) await resumePosts(companies);
       await finish({ status: 'done', result: { companies, linked } });
       return { ok: true };
     }

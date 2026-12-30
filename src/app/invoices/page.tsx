@@ -3,6 +3,7 @@ import { db, must } from '@/lib/db';
 import { getEntity, Invoice, paymentState } from '@/lib/invoices';
 import { dmy, inr } from '@/lib/money';
 import { salesToPost } from '@/lib/tallydocs';
+import NotOpen from '@/app/not-open';
 import PostSales from './post-sales';
 import { salesVsRegister } from '@/lib/tallyagent';
 
@@ -27,6 +28,7 @@ export default async function Invoices({ searchParams }: { searchParams: Promise
     <>
       <div className="row"><h1>Invoice register</h1><div className="spacer" /><a className="btn" href="/invoices/new">+ One-off invoice</a></div>
       <p className="sub">Every invoice ever made here — nothing is overwritten. Cancelled ones stay, struck through.</p>
+      {sales?.on && sales.lines.length > 0 && <NotOpen company={(entity as { tally_company?: string | null }).tally_company} />}
       {sales?.on && sales.lines.length > 0 && <PostSales one={sales.one} canWrite={u.role !== 'viewer'} lines={sales.lines} />}
       {tally && <TallyCheck t={tally} />}
       <form className="card row">

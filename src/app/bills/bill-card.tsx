@@ -2,7 +2,7 @@
 import { useEffect, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { cancelPostAction, docStatusAction, postBillAction, readBillAction, recheckPostAction, rejectBillAction, saveBillAction } from '@/app/actions';
-import { active, STEP, type PostState } from '@/app/bank/post-entry';
+import { active, stepText, type PostState } from '@/app/bank/post-entry';
 import { partyDue } from '@/lib/bills';
 import { dmy, inr } from '@/lib/money';
 import type { Bill } from '@/lib/tallydocs';
@@ -61,7 +61,7 @@ export default function BillCard({ b, canWrite, on }: { b: Bill & { link: string
               <div className="row small" style={{ marginTop: 6 }}><button type="button" className="btn sm" onClick={() => setE({ ...e, rows: [...e.rows, { ledger: '', amount: '', dr: true }] })}>+ Line</button><div className="spacer" /><span>Cr {e.party || 'vendor'} <b>₹{inr(due, true)}</b></span></div></div>
             <label className="small">Narration<input style={{ width: '100%' }} value={e.narration} onChange={x => setE({ ...e, narration: x.target.value })} /></label>
           </fieldset>
-          {going ? <div className="small"><b>{STEP[now!.status]}</b>{b.post && now!.status !== 'verifying' && canWrite && <button className="btn sm" style={{ marginLeft: 6 }} disabled={busy} onClick={() => act(() => cancelPostAction(b.post!.id))}>Stop</button>}</div> : <>
+          {going ? <div className="small"><b>{stepText(now)}</b>{b.post && now!.status !== 'verifying' && canWrite && <button className="btn sm" style={{ marginLeft: 6 }} disabled={busy} onClick={() => act(() => cancelPostAction(b.post!.id))}>Stop</button>}</div> : <>
             {now?.message && <span className="flag warn">{now.message}</span>}
             {canWrite && now?.status === 'unsure' && <button className="btn sm" disabled={busy} onClick={() => act(() => recheckPostAction(b.post!.id), 'verifying')}>Check again</button>}
             {canWrite && now?.status !== 'unsure' && <div className="row">

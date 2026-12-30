@@ -9,6 +9,7 @@ import Ledgers from './ledgers';
 import Rules from './rules';
 import Missing from './missing';
 import Score from './score';
+import NotOpen from '@/app/not-open';
 
 /** Bank → Tally for one business (FTG at /bank, TSB at /tsb/bank). Each business has its own lines, ledgers and rules. */
 export default async function BankView({ code, base, sp }: { code: string; base: string; sp: { from?: string; to?: string } }) {
@@ -39,6 +40,7 @@ export default async function BankView({ code, base, sp }: { code: string; base:
     <>
       <h1>{code === 'FTG' ? 'Bank → Tally' : `${titleCase(entity.name)} · Bank → Tally`}</h1>
       <p className="sub">Every line of the YES Bank e-statement, ready to import into {titleCase(entity.name)}&apos;s Tally in one go. The UTR is the voucher number; the bank ledger is <b>{bankLedger}</b>; voucher types are <b>{entity.receipt}</b> and <b>{entity.payment}</b>.</p>
+      {canPost && <NotOpen company={(e as { tally_company?: string | null }).tally_company} />}
       <form className="card row">
         <label className="small">From <input type="date" name="from" defaultValue={from} /></label>
         <label className="small">To <input type="date" name="to" defaultValue={to} /></label>

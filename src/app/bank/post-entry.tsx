@@ -8,6 +8,7 @@ import type { Part } from '@/lib/tally';
 export type PostState = { id: string; status: string; message: string | null; at: string };
 type E = { id: string; date: string; vtype: string; ledger: string; number: string; amount: number; isIn: boolean; split: Part[] | null };
 export const STEP: Record<string, string> = { queued: 'Waiting its turn…', checking: 'Checking that Tally doesn’t have it yet…', posting: 'Posting to Tally…', verifying: 'Reading it back from Tally…' };
+export const stepText = (s?: { status: string; message?: string | null } | null) => (s ? (s.status === 'queued' && s.message) || STEP[s.status] : '');
 export const active = (s?: string) => !!s && s in STEP;
 
 /** Post one entry: show the voucher, post it, follow it until Tally has been read back. */
@@ -46,7 +47,7 @@ export default function PostEntry({ l, post, bank, canWrite }: { l: E; post: Pos
   const err = msg && <div className="small" style={{ color: 'var(--bad)' }}>{msg}</div>;
 
   if (going) return (
-    <div className="small" style={{ marginTop: 4 }} data-unsaved="true"><b>{STEP[now!.status]}</b>
+    <div className="small" style={{ marginTop: 4 }} data-unsaved="true"><b>{stepText(now)}</b>
       {(slow || now!.status === 'queued') && <div className="muted">{slow && now!.status !== 'queued' ? <>Waiting for Dinesh&apos;s PC. It must be on, with this company open in Tally.</> : null}{canWrite && post && now!.status !== 'verifying' && <button className="btn sm" style={{ marginLeft: 6 }} disabled={busy} onClick={() => run(() => cancelPostAction(post.id))}>Stop</button>}</div>}{err}</div>);
   if (now?.status === 'unsure') return (
     <div style={{ marginTop: 4 }}><span className="flag warn">{now.message}</span>

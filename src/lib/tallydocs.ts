@@ -176,5 +176,5 @@ export async function loadBills(code: string) {
   ]);
   const bills = [...must(open, 'bills') as Bill[], ...must(done, 'posted bills') as Bill[]], posts = await postsFor(bills.map(b => b.id), 'bill_id'), links = new Map<string, string>();
   if (bills.length) for (const s of (await db().storage.from(BUCKET).createSignedUrls(bills.map(b => b.file_path), 3600)).data || []) if (s.path && s.signedUrl) links.set(s.path, s.signedUrl);
-  return { name: e.name, on: e.tally_post_bills, bills: bills.map(b => ({ ...b, total: b.total === null ? null : Number(b.total), link: links.get(b.file_path) || null, post: posts.get(b.id) || null })), ledgers: ledgers.map(l => l.name), vendors: ledgers.filter(l => /creditor/i.test(l.ledger_group || '')).map(l => l.name) };
+  return { name: e.name, company: e.tally_company, on: e.tally_post_bills, bills: bills.map(b => ({ ...b, total: b.total === null ? null : Number(b.total), link: links.get(b.file_path) || null, post: posts.get(b.id) || null })), ledgers: ledgers.map(l => l.name), vendors: ledgers.filter(l => /creditor/i.test(l.ledger_group || '')).map(l => l.name) };
 }
