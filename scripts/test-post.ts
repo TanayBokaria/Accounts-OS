@@ -58,14 +58,14 @@ const err = async (f: () => Promise<unknown>) => { try { await f(); return 'no e
   eq('the next one still goes', await waitDoc('i3', 'invoice_id'), ['posted', null]);
   // Vendor bill
   const nb = await newBill('FTG', { name: 'bill.jpg', mime: 'image/jpeg', size: 1000, sha256: 'a'.repeat(64) }, 'dinesh@x'); await readBill(nb.id, 'dinesh@x');
-  let bl = (await loadBills('FTG')).bills[0]; eq('bill drafted', [bl.status, bl.draft?.party, bl.draft?.vtype, bl.draft?.rows.length], ['check', 'Cool Air Services Pvt Ltd', 'Journal', 4]);
+  let bl = (await loadBills('FTG')).bills[0]; eq('bill drafted', [bl.status, bl.draft?.party, bl.draft?.vtype, bl.draft?.rows.length], ['check', 'Cool Air Services Pvt Ltd', 'Journal', 3]);
   eq('same file again', await err(() => newBill('FTG', { name: 'b.jpg', mime: 'image/jpeg', size: 1000, sha256: 'a'.repeat(64) }, 'x')), 'This file was added before');
   eq('a ledger Tally lacks', await err(() => saveBill(nb.id, { party: 'Nope', date: '2026-12-20', vtype: 'Journal', narration: '', bill_no: 'CA/101', rows: bl.draft!.rows }, 'x')), 'Not in Tally: Nope');
-  await postBill(nb.id, { party: 'Cool Air Services Pvt Ltd', amount: 11600 }, false, 'dinesh@x'); eq('bill posted', await waitDoc(nb.id, 'bill_id'), ['posted', null]);
+  await postBill(nb.id, { party: 'Cool Air Services Pvt Ltd', amount: 11800 }, false, 'dinesh@x'); eq('bill posted', await waitDoc(nb.id, 'bill_id'), ['posted', null]);
   bl = (await loadBills('FTG')).bills[0]; eq('  bill settled', bl.status, 'posted');
   const n2 = await newBill('FTG', { name: 'photo.jpg', mime: 'image/jpeg', size: 1000, sha256: 'b'.repeat(64) }, 'x'); await readBill(n2.id, 'x'); const b2 = (await loadBills('FTG')).bills.find(b => b.id === n2.id)!;
   eq('second photo of it: warned', b2.draft!.notes[0].text, 'Bill CA/101 from this vendor was added before and is in Tally');
-  await postBill(n2.id, { party: 'Cool Air Services Pvt Ltd', amount: 11600 }, false, 'x'); eq('  and not sent', (await waitDoc(n2.id, 'bill_id'))[0], 'already');
+  await postBill(n2.id, { party: 'Cool Air Services Pvt Ltd', amount: 11800 }, false, 'x'); eq('  and not sent', (await waitDoc(n2.id, 'bill_id'))[0], 'already');
   s = await state(); const all = Object.values(s.books).flat().map(x => x.narr).filter(x => !/CASH|EMI|Coworking Membership/.test(x)); eq('nothing twice in Tally', new Set(all).size, all.length);
   void cancelPost; console.log(fail ? `\n${fail} failed` : '\nall posting tests passed'); process.exit(fail ? 1 : 0);
 })();

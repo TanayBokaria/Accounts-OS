@@ -117,19 +117,20 @@ async function redraft(b: Bill, f: Facts) {
   const ledgers = await allRows<{ name: string; ledger_group: string | null }>(() => db().from('acc_tally_ledgers').select('name,ledger_group').eq('entity_id', e.id).order('name'), 'ledgers');
   const known = must(await db().from('acc_vendor_ledgers').select('ledger').eq('entity_id', e.id).eq('key', vendorKey(f)).maybeSingle(), 'vendor') as { ledger: string } | null;
   const v = vendorLedger(f, ledgers.filter(l => /creditor/i.test(l.ledger_group || '')).map(l => l.name), known?.ledger || null);
-  const past = v.ledger ? must(await db().from('acc_tally_purchases').select('vdate,vtype,party,rows,narration,reference').eq('entity_id', e.id).eq('party', v.ledger).eq('cancelled', false).order('vdate', { ascending: false }).limit(12), 'past bills') as Past[] : [];
-  const draft = draftBill(f, { party: v.ledger, partyNote: v.note, past, ledgers: ledgers.map(l => l.name), vtype: cfg?.vtype || 'Purchase', round: cfg?.round || '', ownGstin: e.gstin, today: todayIST() });
+  const past = v.ledger ? must(await db().from('acc_tally_purchases').select('vdate,vtype,number,party,rows,narration,reference').eq('entity_id', e.id).eq('party', v.ledger).eq('cancelled', false).order('vdate', { ascending: false }).limit(12), 'past bills') as Past[] : [];
+  const draft = draftBill(f, { party: v.ledger, partyNote: v.note, past, ledgers: ledgers.map(l => l.name), vtype: cfg?.vtype || 'Journal', round: cfg?.round || '', ownGstin: e.gstin, today: todayIST() });
   // The same bill number from the same vendor, here or in Tally.
   if (f.bill_no) {
     const twin = (must(await db().from('acc_bills').select('id,vendor,vendor_gstin,bill_no,status').eq('entity_id', e.id).neq('id', b.id).neq('status', 'rejected').eq('bill_no', f.bill_no), 'same bill') as { vendor: string | null; vendor_gstin: string | null; status: string }[]).find(x => vendorKey({ vendor: x.vendor || '', vendor_gstin: x.vendor_gstin }) === vendorKey(f));
     if (twin) draft.notes.unshift({ level: 'warn', text: `Bill ${f.bill_no} from this vendor was added before${twin.status === 'posted' ? ' and is in Tally' : ''}` });
-    else if (past.some(p => squash(p.reference) === squash(f.bill_no))) draft.notes.unshift({ level: 'warn', text: `Tally already has bill ${f.bill_no} from this vendor` });
+    else if (past.some(p => [p.number, p.reference].some(x => squash(x) === squash(f.bill_no)))) draft.notes.unshift({ level: 'warn', text: `Tally already has bill ${f.bill_no} from this vendor` });
   }
   await patch(b.id, { status: 'check', facts: f, draft, bill_no: f.bill_no, bill_date: f.bill_date, vendor: f.vendor, vendor_gstin: f.vendor_gstin, total: f.total, message: null });
 }
 
-const billVoucher = (b: Bill, d: BillDraft, billwise: boolean, force: boolean): DocVoucher => ({
-  doc: 'purchase', date: d.date, vtype: d.vtype, number: null, reference: b.bill_no, refDate: b.bill_date, narration: d.narration, party: d.party || '', partyAmount: partyDue(d.rows), rows: d.rows, billRef: billwise ? b.bill_no : null, ...(force ? { force: true } : {}),
+const billVoucher = (b: Bill, d: BillDraft, cfg: DocConfig['bills'] | null, force: boolean): DocVoucher => ({
+  doc: 'purchase', date: d.date, vtype: d.vtype, number: b.bill_no || 'Default', reference: b.bill_no, refDate: b.bill_date, narration: d.narration, party: d.party || '', partyAmount: partyDue(d.rows), rows: d.rows, billRef: cfg?.billwise ? b.bill_no : null,
+  gst: cfg?.gst && b.facts?.vendor_gstin ? { gstin: b.facts.vendor_gstin, state: STATES[b.facts.vendor_gstin.slice(0, 2)] || null, registration: 'Regular' } : null, ...(force ? { force: true } : {}),
 });
 
 /** Save what Dinesh changed. Ledgers must be ones Tally has. */
@@ -141,7 +142,7 @@ export async function saveBill(id: string, d: { party: string; date: string; vty
   const have = new Set((must(await db().from('acc_tally_ledgers').select('name').eq('entity_id', b.entity_id).in('name', names), 'ledgers') as { name: string }[]).map(l => l.name)), bad = [...new Set(names.filter(n => !have.has(n)))];
   if (bad.length) throw new Error(`Not in Tally: ${bad.join(', ')}`);
   const draft: BillDraft = { ...b.draft, party: d.party.trim() || null, date: d.date, vtype: d.vtype.trim(), narration: d.narration.trim().slice(0, 300), rows };
-  const nb = { ...b, bill_no: d.bill_no.trim().slice(0, 60) || null }, wrong = checkDoc(billVoucher(nb, draft, false, false));
+  const nb = { ...b, bill_no: d.bill_no.trim().slice(0, 60) || null }, wrong = checkDoc(billVoucher(nb, draft, null, false));
   if (wrong) throw new Error(wrong);
   await patch(id, { draft, bill_no: nb.bill_no });
   if (draft.party && b.facts) must(await db().from('acc_vendor_ledgers').upsert({ entity_id: b.entity_id, key: vendorKey(b.facts), ledger: draft.party, updated_by: actor, updated_at: new Date().toISOString() }, { onConflict: 'entity_id,key' }), 'vendor ledger');
@@ -152,7 +153,7 @@ export async function saveBill(id: string, d: { party: string; date: string; vty
 export async function postBill(id: string, seen: { party: string; amount: number }, force: boolean, actor: string) {
   const b = await getBill(id), e = must(await db().from('acc_entities').select('id,tally_docs').eq('id', b.entity_id).single(), 'entity') as unknown as Ent;
   if (b.status !== 'check' || !b.draft) throw new Error('This bill is not waiting to be posted');
-  const v = billVoucher(b, b.draft, !!e.tally_docs?.bills?.billwise, force);
+  const v = billVoucher(b, b.draft, e.tally_docs?.bills || null, force);
   if (v.party !== seen.party || Math.abs(v.partyAmount - seen.amount) > 0.004) throw new Error('This bill changed since the page was opened. Reload and look again');
   await startDocs(b.entity_id, [{ kind: 'purchase', id, voucher: v }], actor);
 }

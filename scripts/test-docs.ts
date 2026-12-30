@@ -32,22 +32,25 @@ eq('tax ledger', [taxLedger(L, 'CGST', 9, false), taxLedger(L, 'SGST', 2.5, fals
 const f = cleanFacts({ kind: 'Tax Invoice', vendor: 'COOL AIR SERVICES PVT. LTD.', vendor_gstin: '', bill_no: 'CA/101', bill_date: '2026-12-20', what: 'AC service December', taxable: '10,000.40', taxes: [{ rate: 18, cgst: 900.04, sgst: 900.04, igst: 0 }], other: 0, total: 11800 });
 const vend = vendorLedger(f, ['Cool Air Services Pvt Ltd', 'Coolair Traders'], null);
 eq('vendor by name', vend, { ledger: 'Cool Air Services Pvt Ltd', note: null });
-const past: Past[] = [{ vdate: '2026-11-20', vtype: 'Journal', party: 'Cool Air Services Pvt Ltd', narration: '', reference: 'CA/90', rows: [{ ledger: 'Repairs', amount: 10000, dr: true }, { ledger: 'Input CGST @ 9%', amount: 900, dr: true }, { ledger: 'Input SGST @ 9%', amount: 900, dr: true }, { ledger: 'Tds on Contract - Company', amount: 200, dr: false }, { ledger: 'Cool Air Services Pvt Ltd', amount: 11600, dr: false }] }];
+const past: Past[] = [{ vdate: '2026-11-20', vtype: 'Journal', party: 'Cool Air Services Pvt Ltd', narration: '', reference: 'CA/90', rows: [{ ledger: 'Repairs', amount: 10000, dr: true }, { ledger: 'Input CGST @ 9%', amount: 900, dr: true }, { ledger: 'Input SGST @ 9%', amount: 900, dr: true }, { ledger: 'Cool Air Services Pvt Ltd', amount: 11800, dr: false }] },
+  { vdate: '2026-11-21', vtype: 'Journal', party: 'Cool Air Services Pvt Ltd', narration: 'TDS', reference: null, number: 'CA/90 TDS', rows: [{ ledger: 'Cool Air Services Pvt Ltd', amount: 200, dr: true }, { ledger: 'Tds on Contract - Company', amount: 200, dr: false }] }];
 const o = { party: vend.ledger, partyNote: vend.note, past, ledgers: L, vtype: 'Purchase', round: 'ROUNDING OFF', ownGstin: null, today: '2026-12-29' };
 const d = draftBill(f, o);
-eq('booked like last time, TDS and rounding included', d.rows, [{ ledger: 'Repairs', amount: 10000.4, dr: true }, { ledger: 'Input CGST @ 9%', amount: 900.04, dr: true }, { ledger: 'Input SGST @ 9%', amount: 900.04, dr: true }, { ledger: 'ROUNDING OFF', amount: 0.48, dr: false }, { ledger: 'Tds on Contract - Company', amount: 200, dr: false }]);
-eq('vendor is owed total less TDS', [partyDue(d.rows), d.vtype], [11600, 'Journal']);
+eq('booked like last time, rounding included, TDS left out', d.rows, [{ ledger: 'Repairs', amount: 10000.4, dr: true }, { ledger: 'Input CGST @ 9%', amount: 900.04, dr: true }, { ledger: 'Input SGST @ 9%', amount: 900.04, dr: true }, { ledger: 'ROUNDING OFF', amount: 0.48, dr: false }]);
+eq('vendor is owed the bill total', [partyDue(d.rows), d.vtype], [11800, 'Journal']);
+eq('told about the TDS entry', d.notes.some(n => /^TDS was deducted.*21-11-2026/.test(n.text)), true);
 eq('no warnings when it all fits', d.notes.filter(n => n.level === 'warn'), []);
 const nw = draftBill(f, { ...o, past: [] });
 eq('new vendor: expense left blank, and said so', [nw.rows[0].ledger, /First bill/.test(nw.notes[0].text)], ['', true]);
 eq('figures that do not add up', draftBill({ ...f, total: 12800 }, o).notes.some(n => /don't add up: ₹999\.52/.test(n.text)), true);
 eq('round-off read as a charge', cleanFacts({ other: 0.2 }).other, 0);
 eq('proforma', draftBill({ ...f, kind: 'proforma invoice' }, o).notes[0].text, "This looks like a proforma invoice, not a tax invoice. Don't book it as a bill");
-const pv: DocVoucher = { doc: 'purchase', date: '2026-12-20', vtype: 'Journal', number: null, reference: 'CA/101', refDate: '2026-12-20', narration: 'AC, Bill CA/101', party: 'Cool Air Services Pvt Ltd', partyAmount: 11600, rows: d.rows, billRef: null };
+const pv: DocVoucher = { doc: 'purchase', date: '2026-12-20', vtype: 'Journal', number: 'CA/101', reference: 'CA/101', refDate: '2026-12-20', narration: 'AC, Bill CA/101', party: 'Cool Air Services Pvt Ltd', partyAmount: 11800, rows: d.rows, billRef: null };
 const pb = parseDocs(back('', pv, 'p1'));
 eq('bill found by its number', findDoc(pv, pb).same?.guid, 'p1');
+eq('his own way: bill number as voucher number', [/<VOUCHERNUMBER>CA\/101</.test(docImport('X', pv, 'i')), /<REFERENCE>/.test(docImport('X', pv, 'i'))], [true, false]);
 eq('same amount, other bill: asks', [findDoc({ ...pv, reference: 'CA/102' }, pb).same, findDoc({ ...pv, reference: 'CA/102' }, pb).like?.guid], [null, 'p1']);
-eq('a payment to the vendor is not the bill', findDoc(pv, [{ ...pb[0], reference: null, narration: 'Bill CA/101 paid', rows: [{ ledger: pv.party, amount: 11600, dr: true }] }]), { same: null, like: null });
+eq('a payment to the vendor is not the bill', findDoc(pv, [{ ...pb[0], number: '9', reference: null, narration: 'Bill CA/101 paid', rows: [{ ledger: pv.party, amount: 11800, dr: true }] }]), { same: null, like: null });
 
 // Routine
 const rule: Rule[] = [{ id: 'r', match_text: 'RAZORPAY', direction: 'in', ledger: 'Razorpay', voucher_type: null }];

@@ -8,7 +8,7 @@ export type Facts = {
   bill_no: string | null; bill_date: string | null; what: string; taxable: number; taxes: { rate: number; cgst: number; sgst: number; igst: number }[]; other: number; total: number;
 };
 /** A past voucher for a vendor, as kept from Tally. */
-export type Past = { vdate: string; vtype: string | null; party: string; rows: Row[]; narration: string | null; reference: string | null };
+export type Past = { vdate: string; vtype: string | null; number?: string | null; party: string; rows: Row[]; narration: string | null; reference: string | null };
 export type Note = { level: 'warn' | 'info'; text: string };
 export type BillDraft = { party: string | null; vtype: string; date: string; rows: Row[]; narration: string; notes: Note[] };
 
@@ -62,7 +62,8 @@ export function draftBill(f: Facts, o: { party: string | null; partyNote: Note |
   if (f.taxes.some(t => t.cgst > 0 && t.igst > 0) || f.taxes.some(t => Math.abs(t.cgst - t.sgst) > 0.02)) warn('The GST figures look wrong. Check them on the bill');
   if (Math.abs(off) > 1.01) warn(`The amounts on the bill don't add up: ₹${Math.abs(off).toFixed(2)} is unexplained`);
 
-  const last = [...o.past].sort((a, b) => b.vdate.localeCompare(a.vdate))[0] || null;
+  const recent = [...o.past].sort((a, b) => b.vdate.localeCompare(a.vdate)), owes = (p: Past) => p.rows.some(r => r.ledger === p.party && !r.dr);
+  const last = recent.find(owes) || null;
   const mine = last ? last.rows.filter(r => r.ledger !== last.party) : [];
   const costs = mine.filter(r => r.dr && !IS_TAX.test(r.ledger) && !IS_ROUND.test(r.ledger)), known = (l: string) => o.ledgers.includes(l);
   const lastTax = mine.filter(r => r.dr && IS_TAX.test(r.ledger)), ineligible = lastTax.some(r => /inelig/i.test(r.ledger));
@@ -80,13 +81,9 @@ export function draftBill(f: Facts, o: { party: string | null; partyNote: Note |
   }
   if (last && !lastTax.length && f.taxes.length) warn('GST was not booked separately on this vendor’s last entry. Check whether to claim it');
   if (off && Math.abs(off) <= 1.01) rows.push({ ledger: o.round, amount: Math.abs(off), dr: off > 0 });
-  // TDS as on the last bill, at the same rate on the taxable value.
-  const tds = mine.find(r => !r.dr && IS_TDS.test(r.ledger));
-  if (tds) {
-    const base = costs.reduce((t, c) => t + c.amount, 0), pct = base ? [0.1, 1, 2, 5, 10].find(p => Math.abs(tds.amount - base * p / 100) <= Math.max(1, base * 0.0005)) : undefined;
-    if (pct) { rows.push({ ledger: tds.ledger, amount: Math.round(f.taxable * pct / 100), dr: false }); info(`TDS ${pct}% deducted as on the last bill. Check it still applies`); }
-    else warn(`TDS was deducted on the last bill (${tds.ledger}). Add it if it applies`);
-  }
+  // TDS is a separate entry in these books, after the bill. Say so when this vendor had one; never take it off the bill unasked.
+  const tds = recent.find(p => p.rows.some(r => !r.dr && IS_TDS.test(r.ledger)));
+  if (tds) { const r = tds.rows.find(x => !x.dr && IS_TDS.test(x.ledger))!; info(`TDS was deducted for this vendor before (${dmy(tds.vdate)}, ${r.ledger} ₹${r.amount.toLocaleString('en-IN')}). If it applies here, enter it in Tally after posting the bill, as usual`); }
   return {
     party: o.party, vtype: last?.vtype || o.vtype, date: f.bill_date || o.today, rows: rows.filter(r => r.amount > 0),
     narration: [f.what, f.bill_no ? `Bill ${f.bill_no}` : '', f.bill_date ? `dt ${f.bill_date.split('-').reverse().join('-')}` : ''].filter(Boolean).join(', '), notes,

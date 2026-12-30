@@ -67,6 +67,12 @@ Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS.
 3. More Accounts OS modules (Tuk Tuk, Old Union Farm, portfolio): add an `acc_entities` row each; the billing code is already per-entity.
 
 ## Log
+- **30 Dec, 11 am: how Dinesh enters things in Tally (read from both books).**
+  - Coworking invoices (FTG): type Sales, accounting view, number = FTG/n, bill ref New Ref = the number, one income ledger, party GSTIN/state/place of supply filled in. Same as `docImport`.
+  - Vendor bills (FTG and TSB): type **Journal** (numbered by hand), voucher number = the vendor's bill number ("Default" when there is none), New Ref = the bill number, round-off on its own line, **TDS as a separate Journal** ("<bill no> TDS"). No reference field.
+  - `tally_docs` filled in for both; `tally_post_sales` and `tally_post_bills` still off. Bill posting changed to match (waits for the 30 Dec evening build): **don't turn on vendor bills before that build.** Samples deleted.
+  - The first posted invoice should also be looked at in Tally's GSTR-1 report: rate details are taken from the ledger, not sent.
+  - TSB was not visible in the morning: two Tally windows, only one gets port 9000. Offered Tanay: entries wait until the company is open, with instructions on the page. Not approved yet.
 - **29 Dec, night: invoices, routine lines and vendor bills into Tally — BUILT AND TESTED; live build 30 Dec 00:05 (invoice and bill posting still off).** Tanay asked for 1, 3 and 4 of the roadmap.
   - **Order matters:** migration `0019_tally_docs.sql` applied 29 Dec 22:45 on Tanay's yes. Deployed 30 Dec 00:05, which used that day's build.
   - Then read samples from Tally (helper on, Mon–Sat 10–6): `npx tsx scripts/sample-request.ts <from> <to>` prints the SQL. From the answers fill `acc_entities.tally_docs` (shape: `DocConfig` in `tallydoc.ts`), check that `docImport` matches how Dinesh's own vouchers look (bill-wise, GST fields, narration, voucher type), then delete the samples. An admin turns on Invoices / Vendor bills in Settings → Tally.

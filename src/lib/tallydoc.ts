@@ -5,7 +5,7 @@ export { importAnswer };
 export type Row = { ledger: string; amount: number; dr: boolean };
 /** One voucher with a party. `rows` are the lines other than the party's; the party gets the balance. */
 export type DocVoucher = {
-  doc: 'sale' | 'purchase'; date: string; vtype: string; number: string | null;       // a purchase leaves the number to Tally
+  doc: 'sale' | 'purchase'; date: string; vtype: string; number: string | null;       // for a bill: the vendor's bill number, as Dinesh does (journals are numbered by hand)
   reference: string | null; refDate: string | null; narration: string; party: string; partyAmount: number; rows: Row[];
   billRef: string | null;                                                              // bill-by-bill name on the party's line
   gst?: { gstin: string | null; state: string | null; registration: string | null } | null;
@@ -14,7 +14,7 @@ export type DocVoucher = {
 /** How one business books its sales and bills: acc_entities.tally_docs. */
 export type DocConfig = {
   sales?: { vtype: string; income: string; incomeFor?: { match: string; ledger: string }[]; cgst: string; sgst: string; igst: string; round: string; billwise?: boolean; gst?: boolean; narration?: string };
-  bills?: { vtype: string; round: string; billwise?: boolean };
+  bills?: { vtype: string; round: string; billwise?: boolean; gst?: boolean };
 };
 
 const ymd = (d: string) => d.replace(/-/g, '');
@@ -63,10 +63,10 @@ export function docImport(company: string, v: DocVoucher, id: string) {
   return `<ENVELOPE><HEADER><TALLYREQUEST>Import Data</TALLYREQUEST></HEADER><BODY><IMPORTDATA><REQUESTDESC><REPORTNAME>Vouchers</REPORTNAME>` +
     `<STATICVARIABLES><SVCURRENTCOMPANY>${esc(company)}</SVCURRENTCOMPANY></STATICVARIABLES></REQUESTDESC><REQUESTDATA><TALLYMESSAGE xmlns:UDF="TallyUDF">` +
     `<VOUCHER REMOTEID="${esc(id)}" VCHTYPE="${esc(v.vtype)}" ACTION="Create" OBJVIEW="Accounting Voucher View">` +
-    `<DATE>${ymd(v.date)}</DATE><EFFECTIVEDATE>${ymd(v.date)}</EFFECTIVEDATE>` + (v.refDate && ISO.test(v.refDate) ? `<REFERENCEDATE>${ymd(v.refDate)}</REFERENCEDATE>` : '') +
+    `<DATE>${ymd(v.date)}</DATE><EFFECTIVEDATE>${ymd(v.date)}</EFFECTIVEDATE>` +
     (g ? tag('GSTREGISTRATIONTYPE', g.registration) + tag('STATENAME', g.state) + tag('PLACEOFSUPPLY', g.state) + (g.state ? '<COUNTRYOFRESIDENCE>India</COUNTRYOFRESIDENCE>' : '') + tag('PARTYGSTIN', g.gstin) : '') +
-    `<VOUCHERTYPENAME>${esc(v.vtype)}</VOUCHERTYPENAME>` + tag('VOUCHERNUMBER', v.number) + tag('REFERENCE', v.reference) +
-    `<PARTYLEDGERNAME>${esc(v.party)}</PARTYLEDGERNAME>` + tag('NARRATION', v.narration) + `<PERSISTEDVIEW>Accounting Voucher View</PERSISTEDVIEW>` +
+    `<VOUCHERTYPENAME>${esc(v.vtype)}</VOUCHERTYPENAME>` + tag('VOUCHERNUMBER', v.number) +
+    `<PARTYNAME>${esc(v.party)}</PARTYNAME><PARTYLEDGERNAME>${esc(v.party)}</PARTYLEDGERNAME>` + tag('NARRATION', v.narration) + `<VCHENTRYMODE>As Voucher</VCHENTRYMODE><ISINVOICE>No</ISINVOICE>` + `<PERSISTEDVIEW>Accounting Voucher View</PERSISTEDVIEW>` +
     (pd ? partyRow + rows : rows + partyRow) +
     `</VOUCHER></TALLYMESSAGE></REQUESTDATA></IMPORTDATA></BODY></ENVELOPE>`;
 }
@@ -117,7 +117,7 @@ const near = (a: string | null, b: string, days: number) => !!a && Math.abs(Date
 export const partyLine = (e: DocEntry, party: string) => e.rows.find(r => r.ledger === party) || null;
 const samePay = (v: DocVoucher, e: DocEntry) => { const l = partyLine(e, v.party); return !!l && l.dr === partyDr(v) && Math.abs(l.amount - v.partyAmount) < 0.005; };
 /** A bill number long enough to mean something, as it stands in a voucher's reference or narration. */
-const hasBill = (v: DocVoucher, e: DocEntry) => { const b = squash(v.reference); return !!b && (squash(e.reference) === b || (b.length >= 4 && squash(e.narration).includes(b))); };
+const hasBill = (v: DocVoucher, e: DocEntry) => { const b = squash(v.reference); return !!b && (squash(e.number) === b || squash(e.reference) === b || (b.length >= 4 && squash(e.narration).includes(b))); };
 
 /** Is it in Tally already? `same`: this very document. `like`: same party and amount close by, but nothing says it is the same bill. */
 export function findDoc(v: DocVoucher, all: DocEntry[]): { same: DocEntry | null; like: DocEntry | null } {

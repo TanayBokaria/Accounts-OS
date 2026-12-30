@@ -336,7 +336,7 @@ async function savePurchases(entityId: string, xml: string, request: string, at:
   const { from, to } = requestRange(request);
   // Tally can answer with the whole year whatever dates were asked for.
   const rows = parseDocs(xml).filter(d => d.date && (!from || d.date >= from) && (!to || d.date <= to))
-    .map(d => ({ d, party: d.rows.find(r => !r.dr && creditors.has(r.ledger))?.ledger || null })).filter(x => x.party);
+    .map(d => ({ d, party: (d.rows.find(r => !r.dr && creditors.has(r.ledger)) || (d.rows.some(r => !r.dr && /\bTDS\b/i.test(r.ledger)) ? d.rows.find(r => r.dr && creditors.has(r.ledger)) : null))?.ledger || null })).filter(x => x.party);
   for (let i = 0; i < rows.length; i += 500)
     must(await db().from('acc_tally_purchases').upsert(rows.slice(i, i + 500).map(({ d, party }) => ({ entity_id: entityId, guid: d.guid, vdate: d.date, vtype: d.vtype, number: d.number, reference: d.reference, party, narration: d.narration, rows: d.rows, cancelled: d.cancelled, synced_at: at })), { onConflict: 'entity_id,guid' }), 'purchases');
   if (from && to) must(await db().from('acc_tally_purchases').delete().eq('entity_id', entityId).gte('vdate', from).lte('vdate', to).lt('synced_at', at), 'drop old purchases');
