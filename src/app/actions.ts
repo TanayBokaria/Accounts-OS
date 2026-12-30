@@ -23,6 +23,11 @@ export async function approveAction(ids: string[]): Promise<Result> {
   return wrap(async () => `${await inv.approve(ids, u.email)} approved and numbered`);
 }
 
+export async function sentByHandAction(id: string): Promise<Result> {
+  const u = await requireUser(true);
+  return wrap(async () => { const r = await inv.markSentByHand(id, u.email); return `${r.number} marked as sent`; });
+}
+
 export async function sendAction(id: string): Promise<Result> {
   const u = await requireUser(true);
   return wrap(async () => { const r = await inv.sendInvoice(id, u.email); return `${r.number} sent`; });

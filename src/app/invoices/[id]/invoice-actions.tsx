@@ -4,7 +4,7 @@ import { useRouter } from 'next/navigation';
 import type { Line } from '@/lib/billing';
 import { inr, todayIST } from '@/lib/money';
 import LineEditor from '@/app/line-editor';
-import { approveAction, cancelAction, creditNoteAction, editLinesAction, paymentAction, rebuildAction, reviseAction, sendAction, skipDraftAction } from '@/app/actions';
+import { approveAction, cancelAction, creditNoteAction, editLinesAction, paymentAction, rebuildAction, reviseAction, sendAction, sentByHandAction, skipDraftAction } from '@/app/actions';
 
 type Props = {
   inv: { id: string; status: 'draft' | 'approved' | 'sent' | 'cancelled'; number: string | null; total: number; taxable: number; lines: Line[]; date: string; emailTo: string; emailCc: string; memberId: string | null; fromRun: boolean; period: string };
@@ -42,6 +42,7 @@ export default function InvoiceActions({ inv, canWrite, canRevise, reviseBy }: P
       <div className="row" style={{ marginBottom: mode ? 12 : 0 }}>
         {inv.status === 'draft' && <button className="btn primary" disabled={busy} onClick={() => run(() => approveAction([inv.id]))}>Approve (gives it a number)</button>}
         {inv.status === 'approved' && <button className="btn gold" disabled={busy} onClick={() => confirm(`Email ${inv.number} now?`) && run(() => sendAction(inv.id))}>Send now</button>}
+        {inv.status === 'approved' && <button className="btn" disabled={busy} onClick={() => confirm(`Did you already email ${inv.number} yourself? This marks it as sent. Nothing is emailed.`) && run(() => sentByHandAction(inv.id))}>I sent it myself</button>}
         {editable && <button className="btn" disabled={busy} onClick={() => setMode(mode === 'edit' ? null : 'edit')}>Edit</button>}
         {inv.status === 'draft' && inv.fromRun && <button className="btn" disabled={busy} onClick={() => run(() => rebuildAction(inv.id), () => location.reload())} title="Use the member's current details and rates">Rebuild from member</button>}
         {inv.status === 'sent' && canRevise && <button className="btn" disabled={busy} onClick={() => setMode(mode === 'revise' ? null : 'revise')}>Revise (same number)</button>}

@@ -192,6 +192,18 @@ export async function sendInvoice(id: string, actor: string) {
   return { number: inv.number };
 }
 
+/** Dinesh emailed the PDF himself: record it as sent, email nothing. It then counts in Dues, receipts and Tally like any other. */
+export async function markSentByHand(id: string, actor: string) {
+  const inv = await getInvoice(id);
+  if (inv.status !== 'approved' || !inv.number) throw new Error(`${inv.number || 'This invoice'} is not approved`);
+  const entity = await getEntity(), path = `${entity.code}/${inv.fy}/${fileName(inv.number)}`.replace('.pdf', `_${Date.now()}.pdf`);
+  must(await db().storage.from('acc-invoices').upload(path, await pdfFor(inv, entity), { contentType: 'application/pdf', upsert: false }), 'store pdf');
+  const r = must(await db().from('acc_invoices').update({ status: 'sent', sent_by: `${actor} (by hand)`, sent_at: new Date().toISOString(), pdf_path: path }).eq('id', id).eq('status', 'approved').select('id'), 'mark sent') as unknown[];
+  if (!r.length) throw new Error('This invoice changed meanwhile. Reload the page');
+  await audit(actor, 'invoice.sent_by_hand', 'invoice', id, { number: inv.number });
+  return { number: inv.number };
+}
+
 /** Last day a sent invoice can still be revised under the same number: before GSTR-1 for its month is due (11th of next month). */
 export function reviseDeadline(invoiceDate: string) { return addDays(monthEnd(invoiceDate), 11); }
 
