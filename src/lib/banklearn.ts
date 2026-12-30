@@ -58,6 +58,11 @@ export function matchLines(txns: Txn[], entries: Entry[]) {
   }
   return pairs;
 }
+/** Lines already done claim their vouchers first, so one of two identical deposits is never taken for the other one's voucher. */
+export function matchKnownFirst<T extends Txn & { exported_at?: string | null }>(txns: T[], entries: Entry[]) {
+  const done = matchLines(txns.filter(t => t.exported_at), entries), taken = new Set(done.map(m => m.e.guid));
+  return [...done, ...matchLines(txns.filter(t => !t.exported_at), entries.filter(e => !taken.has(e.guid)))];
+}
 const refOf = (text: string) => { const u = utrOf(text); return u ? compact(u) : null; };
 
 /** Texts that could identify a line: the payer's UPI ID or bank name, the narration's wordy parts, and name + kind. */
@@ -191,7 +196,7 @@ export async function learnFromTally(entityId: string) {
     .eq('entity_id', entityId).gte('vdate', ago(LOOKBACK_DAYS + MATCH_DAYS)).order('vdate').order('guid'), 'Tally bank entries');
   if (!txns.length || !entries.length) return { matched: 0, marked: 0, added: 0, updated: 0, dropped: 0 };
 
-  const pairs: Pair[] = matchLines(txns, entries).map(({ t, e }) => ({
+  const pairs: Pair[] = matchKnownFirst(txns, entries).map(({ t, e }) => ({
     t, e, dir: t.deposit > 0 ? 'in' : 'out', c: compact(t.description),
     ledger: e.ledgers.length === 1 ? e.ledgers[0].ledger : null, vtype: e.vtype,
   }));

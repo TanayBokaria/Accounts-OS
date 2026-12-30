@@ -8,10 +8,10 @@ import { approveAction, cancelAction, creditNoteAction, editLinesAction, payment
 
 type Props = {
   inv: { id: string; status: 'draft' | 'approved' | 'sent' | 'cancelled'; number: string | null; total: number; taxable: number; lines: Line[]; date: string; emailTo: string; emailCc: string; memberId: string | null; fromRun: boolean; period: string };
-  canWrite: boolean; canRevise: boolean; reviseBy: string;
+  canWrite: boolean; canRevise: boolean; reviseBy: string; inTally: boolean; returnDue: boolean; paid: number;
 };
 
-export default function InvoiceActions({ inv, canWrite, canRevise, reviseBy }: Props) {
+export default function InvoiceActions({ inv, canWrite, canRevise, reviseBy, inTally, returnDue, paid }: Props) {
   const router = useRouter();
   const [busy, start] = useTransition();
   const [mode, setMode] = useState<null | 'edit' | 'revise' | 'cancel' | 'credit' | 'pay'>(inv.status === 'draft' ? 'edit' : null);
@@ -74,7 +74,10 @@ export default function InvoiceActions({ inv, canWrite, canRevise, reviseBy }: P
 
       {mode === 'cancel' && (
         <>
-          <div className="note small">{inv.status === 'sent' ? 'Cancelling a sent invoice keeps it in the register as cancelled (the number is never reused). If GSTR-1 for its month is already filed, use a credit note instead.' : 'The number stays used and the invoice is kept as cancelled.'}</div>
+          {returnDue && <div className="err small"><b>The GST return for this invoice&apos;s month was due on {reviseBy}.</b> If it has been filed, don&apos;t cancel: make a credit note instead.</div>}
+          <div className="note small">The invoice stays in the register as cancelled and its number is never reused.{!returnDue && inv.status === 'sent' ? ` This is fine until the GST return is filed (due ${reviseBy}); after that, use a credit note.` : ''}
+            {inTally && <><br /><b>It is in Tally too.</b> After cancelling here you will be told how to cancel it there.</>}
+            {paid > 0 && <><br /><b>₹{inr(paid)} has been received against it.</b> It will need a refund, or to be kept as an advance.</>}</div>
           <label className="f">Reason <input value={reason} onChange={e => setReason(e.target.value)} /></label>
           <button className="btn danger" disabled={busy || !reason.trim()} onClick={() => run(() => cancelAction(inv.id, reason), () => setMode(null))}>Cancel {inv.number}</button>
         </>

@@ -3,6 +3,9 @@ import { cancelPost, startPost, startPosts, postsFor, setPosting } from '../src/
 import { loadBills, newBill, postBill, postSales, readBill, salesToPost, saveBill } from '../src/lib/tallydocs';
 import { exportTally, setLedger } from '../src/lib/bank';
 import { db } from '../src/lib/db';
+import { cancelInvoice } from '../src/lib/invoices';
+import { cancelState, inTallyNow } from '../src/lib/tallycancel';
+import { salesVsRegister } from '../src/lib/tallyagent';
 let fail = 0;
 const eq = (w: string, g: unknown, x: unknown) => { const ok = JSON.stringify(g) === JSON.stringify(x); if (!ok) fail++; console.log(ok ? `ok   ${w}` : `FAIL ${w}\n  got  ${JSON.stringify(g)}\n  want ${JSON.stringify(x)}`); };
 const T = 'http://localhost:9000', state = async () => (await fetch(T + '/state')).json() as Promise<{ books: Record<string, { narr: string; rows: string[][]; type: string; date: string; guid: string }[]>; imports: string[] }>;
@@ -64,6 +67,24 @@ const err = async (f: () => Promise<unknown>) => { try { await f(); return 'no e
   await postSales('FTG', [{ id: 'i2', total: 5900 }, { id: 'i3', total: 5900 }], 'dinesh@x');
   const had = await waitDoc('i2', 'invoice_id'); eq('entered by hand before: not sent, difference shown', [had[0], /already had this invoice.*differs from here/.test(had[1] || '')], ['already', true]);
   eq('the next one still goes', await waitDoc('i3', 'invoice_id'), ['posted', null]);
+  // Cancelling: is it still in Tally?
+  const till = async (id: string, want: string) => { let c; for (let i = 0; i < 90; i++) { c = await cancelState(id, true); if (c?.state === want) break; await new Promise(r => setTimeout(r, 1000)); } return c?.state; };
+  await db().from('acc_tally_agents').update({ companies: ['FIND THE GAP', 'The Stubborn Baker'] }).is('revoked_at', null);
+  eq('known to be in Tally before cancelling', !!(await inTallyNow('i1')).voucher, true);
+  await cancelInvoice('i1', 'meeting cancelled', 'dinesh@x'); eq('cancelled here, still in Tally', await till('i1', 'in_tally'), 'in_tally');
+  eq('  on the list too', (await salesVsRegister('FTG'))!.stillInTally.map(x => x.number), ['FTG/401/26-27']);
+  await fetch(T + '/void?' + encodeURIComponent('FTG/401/26-27')); eq('  cancelled in Tally: seen by itself', await till('i1', 'cancelled'), 'cancelled');
+  eq('  off the list', (await salesVsRegister('FTG'))!.stillInTally.length, 0);
+  await cancelInvoice('i5', 'x', 'dinesh@x'); eq('was never in Tally', [(await cancelState('i5'))!.state, await till('i5', 'never')], ['looking', 'never']);
+  await fetch(T + '/open?' + encodeURIComponent('["The Stubborn Baker"]')); await cancelInvoice('i4', 'x', 'dinesh@x');
+  await new Promise(r => setTimeout(r, 20e3)); eq('company closed when cancelling: not guessed', (await cancelState('i4'))!.state, 'looking');
+  await fetch(T + '/open?' + encodeURIComponent('["FIND THE GAP","The Stubborn Baker"]'));
+  let c4; for (let i = 0; i < 120; i++) { c4 = await cancelState('i4'); if (c4?.state === 'never') break; await new Promise(r => setTimeout(r, 1000)); } eq('  opened later: checked without the page open', c4?.state, 'never');
+  await cancelInvoice('i3', 'x', 'dinesh@x'); await fetch(T + '/del?' + encodeURIComponent('FTG/403/26-27')); eq('deleted instead of cancelled: said so', await till('i3', 'gone'), 'gone');
+  await fetch(T + '/void?' + encodeURIComponent('FTG/402/26-27')); await db().from('acc_tally_vouchers').update({ cancelled: true }).eq('number', 'FTG/402/26-27');
+  eq('cancelled only in Tally: listed, not offered for posting', [(await salesVsRegister('FTG'))!.cancelledThere.map(x => x.number), (await salesToPost('FTG'))!.lines.some(l => l.id === 'i2')], [['FTG/402/26-27'], false]);
+  await db().from('acc_tally_posts').insert({ entity_id: (await db().from('acc_invoices').select('entity_id').eq('id', 'i2').single()).data!.entity_id, kind: 'sale', invoice_id: 'i2', voucher: {}, status: 'queued', requested_by: 'x', created_at: new Date().toISOString() });
+  eq('on its way to Tally: cancel refused', /on its way to Tally/.test(await err(() => cancelInvoice('i2', 'x', 'x'))), true); await db().from('acc_tally_posts').update({ status: 'failed' }).eq('invoice_id', 'i2').eq('status', 'queued');
   // Vendor bill
   const nb = await newBill('FTG', { name: 'bill.jpg', mime: 'image/jpeg', size: 1000, sha256: 'a'.repeat(64) }, 'dinesh@x'); await readBill(nb.id, 'dinesh@x');
   let bl = (await loadBills('FTG')).bills[0]; eq('bill drafted', [bl.status, bl.draft?.party, bl.draft?.vtype, bl.draft?.rows.length], ['check', 'Cool Air Services Pvt Ltd', 'Journal', 3]);

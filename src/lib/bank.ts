@@ -6,7 +6,7 @@ import { readBankSheetRows, parseSheet } from './banksync';
 import { BankTxn, compact, resolve, Resolved, Rule, SheetRow, voucherRows } from './tally';
 import { buildXlsx } from './xlsx';
 import { getEntity } from './invoices';
-import { learningPairs, matchLines, type Entry as TallyEntry } from './banklearn';
+import { learningPairs, matchKnownFirst, type Entry as TallyEntry } from './banklearn';
 import { heldLines } from './tallypost';
 import { hinter, payerHidden, type Hint } from './hints';
 import { cleanPayments, mailHints, type PayMail } from './mailpay';
@@ -292,7 +292,7 @@ async function tallyMatch(entityId: string, since: string) {
   const txns = (await allRows<Held>(() => db().from('acc_bank_txns').select('id,txn_date,description,deposit,withdrawal,exported_at,exported_by').eq('entity_id', entityId).gte('txn_date', since).order('txn_date').order('id'), 'lines'))
     .map(t => ({ ...t, deposit: Number(t.deposit), withdrawal: Number(t.withdrawal) }));
   const entries = await allRows<TallyEntry>(() => db().from('acc_tally_bank_entries').select('guid,vdate,vtype,narration,amount_in,amount_out,ledgers,cancelled').eq('entity_id', entityId).gte('vdate', addDays(since, -5)).order('vdate').order('guid'), 'Tally bank entries');
-  return { txns, there: new Set(matchLines(txns, entries).map(p => p.t.id)) };
+  return { txns, there: new Set(matchKnownFirst(txns, entries).map(p => p.t.id)) };
 }
 
 /** When Tally's bank entries were last read for this business. */

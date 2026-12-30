@@ -67,6 +67,14 @@ Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS.
 3. More Accounts OS modules (Tuk Tuk, Old Union Farm, portfolio): add an `acc_entities` row each; the billing code is already per-entity.
 
 ## Log
+- **31 Dec, 00:45: cancelled invoices are checked in Tally (Tanay asked). BUILT AND TESTED, waiting for the 31 Dec evening build.** No migration.
+  - `tallycancel.ts`: cancelling asks Tally for its sales at once; the invoice page says "still in Tally, press Alt+X" (never delete), and clears by itself once Tally shows it cancelled. States: in_tally, cancelled, gone (deleted instead), never, looking. If the company is closed, it is checked when it opens (`checkCancelled`). Looks only: nothing is cancelled in Tally from here.
+  - Cancel is refused while the invoice is on its way to Tally. The form warns if it is in Tally, if money was received, and after the 11th (credit note).
+  - Invoices page lists "Cancelled here, still in Tally" and "Cancelled in Tally, not here"; the second kind is no longer offered for posting.
+  - `matchKnownFirst`: of two identical bank lines, the one not posted is no longer taken for already in Tally. Never happened in live data since 1 Nov.
+  - **Tanay said no** to reading his mails for cancellations. Don't build it.
+  - Tests: `scripts/test-twins.ts` added; the cancel cases are in `scripts/test-post.ts`.
+  - 30 Dec: FTG/345 and 346 posted and read back correct, GST status included; FTG/344 corrected by Dinesh. First real vendor bill tried was a proforma (removed, right). FTG/346 is to be cancelled (meeting off); D Earth's rate needs an end date.
 - **30 Dec, second build 12:10 (Tanay: "take all pending items live now").** Everything below marked "waits for the evening build" is in it. Invoice posting (FTG) and vendor bill posting (FTG, TSB) switched on after it, on the same instruction. Older notes below saying these are off are history.
 - **30 Dec, 11 am: how Dinesh enters things in Tally (read from both books).**
   - Coworking invoices (FTG): type Sales, accounting view, number = FTG/n, bill ref New Ref = the number, one income ledger, party GSTIN/state/place of supply filled in. Same as `docImport`.

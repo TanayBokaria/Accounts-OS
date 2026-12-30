@@ -63,6 +63,13 @@ export async function cancelAction(id: string, reason: string): Promise<Result> 
   return wrap(async () => { await inv.cancelInvoice(id, reason, u.email); return 'Cancelled'; });
 }
 
+/** Is this cancelled invoice still in Tally? Asked while its page is open. */
+export async function cancelStateAction(id: string) {
+  await requireUser();
+  const { cancelState } = await import('@/lib/tallycancel');
+  return cancelState(id, true);
+}
+
 export async function creditNoteAction(id: string, taxable: number, reason: string, send: boolean): Promise<Result> {
   const u = await requireUser(true);
   return wrap(async () => `Credit note ${await inv.createCreditNote(id, taxable, reason, u.email, send)} made${send ? ' and sent' : ''}`);

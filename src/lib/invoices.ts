@@ -224,8 +224,11 @@ export async function cancelInvoice(id: string, reason: string, actor: string) {
   if (inv.status === 'draft') return deleteDraft(id, actor);
   if (inv.status === 'cancelled') return;
   if (!reason.trim()) throw new Error('Give a reason for cancelling');
+  const { lookAfterCancel, refuseIfPosting } = await import('./tallycancel');
+  await refuseIfPosting(id);
   must(await db().from('acc_invoices').update({ status: 'cancelled', cancel_reason: reason.trim() }).eq('id', id), 'cancel');
   await audit(actor, 'invoice.cancel', 'invoice', id, { number: inv.number, reason });
+  await lookAfterCancel(id, actor);
 }
 
 /** Credit note against a sent invoice (after GSTR-1, or for a refund/discount). */

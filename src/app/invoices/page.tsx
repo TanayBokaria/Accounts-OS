@@ -62,10 +62,20 @@ const when = (iso: string) => new Date(iso).toLocaleString('en-IN', { timeZone: 
 
 /** The register against the sales vouchers read from Tally on Dinesh's PC. */
 function TallyCheck({ t }: { t: NonNullable<Awaited<ReturnType<typeof salesVsRegister>>> }) {
-  const problems = t.notInRegister.length + t.mismatched.length + t.gaps.length;
+  const problems = t.stillInTally.length + t.cancelledThere.length + t.notInRegister.length + t.mismatched.length + t.gaps.length;
   return (
     <details className="card tallycheck" open={problems > 0}>
       <summary><b>Accounts OS against Tally</b> <span className="small muted">· {t.matched} invoices in both · {t.notInTally.length} not in Tally yet{problems ? ` · ${problems} to look at` : ''} · Tally read {when(t.syncedAt)}</span></summary>
+      {t.stillInTally.length > 0 && <>
+        <h3>Cancelled here, still in Tally ({t.stillInTally.length})</h3>
+        <p className="small muted">Open each one in Tally and press Alt+X to cancel it. Don&apos;t delete it: the number must stay in the series.</p>
+        <ul className="small">{t.stillInTally.map(i => <li key={i.id}><a className="mono" href={`/invoices/${i.id}`}>{i.number}</a> · {i.member} · ₹{inr(i.total)}</li>)}</ul>
+      </>}
+      {t.cancelledThere.length > 0 && <>
+        <h3>Cancelled in Tally, not here ({t.cancelledThere.length})</h3>
+        <p className="small muted">Still counted as due here. If it really is cancelled, open it and cancel it here too.</p>
+        <ul className="small">{t.cancelledThere.map(i => <li key={i.id}><a className="mono" href={`/invoices/${i.id}`}>{i.number}</a> · {i.member} · ₹{inr(i.total)}</li>)}</ul>
+      </>}
       {t.notInRegister.length > 0 && <>
         <h3>In Tally but not here ({t.notInRegister.length})</h3>
         <p className="small muted">Invoices made in Tally by hand. The next number here has already been moved past them; add them here (one-off invoice) so the register is complete.</p>

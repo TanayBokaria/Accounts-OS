@@ -3,6 +3,8 @@ import { requireUser } from '@/lib/auth';
 import { db, must } from '@/lib/db';
 import { getInvoice, paymentState, reviseDeadline } from '@/lib/invoices';
 import { dmy, inr, STATES, todayIST } from '@/lib/money';
+import { cancelState, inTallyNow } from '@/lib/tallycancel';
+import CancelledTally from './cancelled-tally';
 import InvoiceActions from './invoice-actions';
 
 export const dynamic = 'force-dynamic';
@@ -22,6 +24,8 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
     { number: string; note_date: string; reason: string; total: number; sent_at: string | null }[],
     { at: string; actor: string; action: string; detail: Record<string, unknown> | null }[],
   ];
+  const cancelled = inv.status === 'cancelled' ? await cancelState(id).catch(() => null) : null;
+  const tally = inv.number && (inv.status === 'approved' || inv.status === 'sent') ? await inTallyNow(id).catch(() => null) : null;
   const ps = paymentState(inv);
   const canRevise = inv.status === 'sent' && todayIST() <= reviseDeadline(inv.invoice_date);
 
@@ -36,6 +40,8 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
       <a className="btn gold pdf-m" style={{ marginBottom: 14 }} href={`/api/invoices/${inv.id}/pdf`} target="_blank">View invoice PDF · ₹{inr(inv.total)}</a>
       <p className="sub">{inv.bill_to.name} · {inv.period_label} · dated {dmy(inv.invoice_date)} · {inv.tax_type === 'intra' ? 'CGST + SGST' : `IGST, place of supply ${STATES[inv.bill_to.state_code] || inv.bill_to.state_code}`}</p>
       {inv.status === 'cancelled' && <div className="err">Cancelled: {inv.cancel_reason}</div>}
+      {cancelled && <CancelledTally id={inv.id} number={inv.number!} first={cancelled} />}
+      {inv.status === 'cancelled' && inv.paid_amount > 0 && <div className="note">₹{inr(inv.paid_amount)} was received against this invoice. Refund it or keep it as an advance.</div>}
       {inv.notes && <div className="note">{inv.notes}</div>}
 
       <div className="two">
@@ -43,7 +49,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
           {inv.flags.length > 0 && <div className="card">{inv.flags.map((f, i) => <span key={i} className={`flag ${f.level}`}>{f.text}</span>)}</div>}
           <InvoiceActions
             inv={{ id: inv.id, status: inv.status, number: inv.number, total: inv.total, taxable: inv.taxable, lines: inv.lines || [], date: inv.invoice_date, emailTo: inv.email_to.join(', '), emailCc: inv.email_cc.join(', '), memberId: inv.member_id, fromRun: !!inv.run_id, period: inv.period_label }}
-            canWrite={u.role !== 'viewer'} canRevise={canRevise} reviseBy={dmy(reviseDeadline(inv.invoice_date))} />
+            canWrite={u.role !== 'viewer'} canRevise={canRevise} reviseBy={dmy(reviseDeadline(inv.invoice_date))} inTally={!!tally?.voucher} returnDue={!!tally?.returnDue} paid={inv.paid_amount} />
 
           <div className="card">
             <h2 style={{ marginTop: 0 }}>Email</h2>

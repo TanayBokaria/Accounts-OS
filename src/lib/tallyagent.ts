@@ -138,7 +138,7 @@ export async function poll(agent: Agent, info: { version?: string; host?: string
     last_seen: now, version: String(info.version || '').slice(0, 20) || null, host: String(info.host || '').slice(0, 80) || null, tally_up: tallyUp, tally_info: String(info.tallyInfo || '').slice(0, 300) || null,
     ...(companies && tallyUp ? { companies, companies_at: now } : {}),
   }).eq('id', agent.id), 'check in');
-  if (companies && tallyUp) { agent.companies = companies; if (companiesChanged) { await linkCompanies(companies); await resumePosts(companies); } }
+  if (companies && tallyUp) { agent.companies = companies; if (companiesChanged) { await linkCompanies(companies); { await resumePosts(companies); await (await import('./tallycancel')).checkCancelled(companies).catch(e => console.error('check cancelled', e)); } } }
 
   // A helper that has just started can't still be working on anything: whatever it had is lost (PC switched off,
   // helper updated), so hand it out again now rather than waiting for the 10-minute timeout.
@@ -291,7 +291,7 @@ export async function result(agent: Agent, b: { id?: string; ok?: boolean; respo
       const companies = parseCompanies(b.response);
       must(await db().from('acc_tally_agents').update({ companies, companies_at: new Date().toISOString() }).eq('id', agent.id), 'companies');
       const linked = await linkCompanies(companies);
-      if (companies.length) await resumePosts(companies);
+      if (companies.length) { await resumePosts(companies); await (await import('./tallycancel')).checkCancelled(companies).catch(e => console.error('check cancelled', e)); }
       await finish({ status: 'done', result: { companies, linked } });
       return { ok: true };
     }
@@ -415,6 +415,7 @@ export async function salesVsRegister(entityCode = 'FTG') {
   const all = inv;   // cancelled numbers still count as used
   inv = inv.filter(i => i.status !== 'cancelled');
   const live = vouchers.filter(v => !v.cancelled);
+  const deadNos = new Set(vouchers.filter(v => v.cancelled).map(v => invoiceNo(v.number, prefix)).filter(n => !!n).map(n => `${n!.seq}/${n!.fy}`));
   const byNo = new Map<string, typeof live>();
   const unnumbered: typeof live = [];
   for (const v of live) { const n = invoiceNo(v.number, prefix); if (!n) { unnumbered.push(v); continue; } const k = `${n.seq}/${n.fy}`; byNo.set(k, [...(byNo.get(k) || []), v]); }
@@ -423,7 +424,10 @@ export async function salesVsRegister(entityCode = 'FTG') {
   const firstSeq = new Map<string, number>();
   for (const i of all) firstSeq.set(i.fy, Math.min(firstSeq.get(i.fy) ?? Infinity, i.seq));
   const name = (i: (typeof inv)[number]) => i.acc_members?.short_name || i.acc_members?.name || '';
-  const notInTally = inv.filter(i => !byNo.has(`${i.seq}/${i.fy}`) && i.invoice_date <= todayIST())
+  // Cancelled on one side only.
+  const stillInTally = all.filter(i => i.status === 'cancelled' && byNo.has(`${i.seq}/${i.fy}`)).map(i => ({ id: i.id, number: i.number, member: name(i), total: Number(i.total) }));
+  const cancelledThere = inv.filter(i => !byNo.has(`${i.seq}/${i.fy}`) && deadNos.has(`${i.seq}/${i.fy}`)).map(i => ({ id: i.id, number: i.number, member: name(i), total: Number(i.total) }));
+  const notInTally = inv.filter(i => !deadNos.has(`${i.seq}/${i.fy}`) && !byNo.has(`${i.seq}/${i.fy}`) && i.invoice_date <= todayIST())
     .map(i => ({ id: i.id, number: i.number, date: i.invoice_date, member: name(i), total: Number(i.total) }));
   const mismatched = inv.flatMap(i => {
     const vs = byNo.get(`${i.seq}/${i.fy}`); if (!vs) return [];
@@ -445,7 +449,7 @@ export async function salesVsRegister(entityCode = 'FTG') {
     const max = Math.max(...used);
     for (let n = start; n <= max; n++) if (!used.has(n)) gaps.push(`${prefix}/${n}/${fy}`);
   }
-  return { syncedAt, tallyCount: live.length, matched: inv.length - notInTally.length, notInTally, notInRegister, mismatched, gaps, unnumbered: unnumbered.length, unnumberedSample: unnumbered.slice(0, 3).map(v => v.number) };
+  return { syncedAt, tallyCount: live.length, matched: inv.length - notInTally.length - cancelledThere.length, stillInTally, cancelledThere, notInTally, notInRegister, mismatched, gaps, unnumbered: unnumbered.length, unnumberedSample: unnumbered.slice(0, 3).map(v => v.number) };
 }
 
 export type TallyStatus = {
