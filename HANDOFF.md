@@ -67,7 +67,7 @@ Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS.
 3. More Accounts OS modules (Tuk Tuk, Old Union Farm, portfolio): add an `acc_entities` row each; the billing code is already per-entity.
 
 ## Log
-- **30 Dec, evening build:** Tanay approved a second build today (11:47). Everything below marked "waits for the evening build" goes in it, after 6 pm.
+- **30 Dec, second build 12:10 (Tanay: "take all pending items live now").** Everything below marked "waits for the evening build" is in it. Invoice posting (FTG) and vendor bill posting (FTG, TSB) switched on after it, on the same instruction. Older notes below saying these are off are history.
 - **30 Dec, 11 am: how Dinesh enters things in Tally (read from both books).**
   - Coworking invoices (FTG): type Sales, accounting view, number = FTG/n, bill ref New Ref = the number, one income ledger, party GSTIN/state/place of supply filled in. Same as `docImport`.
   - Vendor bills (FTG and TSB): type **Journal** (numbered by hand), voucher number = the vendor's bill number ("Default" when there is none), New Ref = the bill number, round-off on its own line, **TDS as a separate Journal** ("<bill no> TDS"). No reference field.
