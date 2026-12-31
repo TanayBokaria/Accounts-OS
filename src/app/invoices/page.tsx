@@ -22,12 +22,13 @@ export default async function Invoices({ searchParams }: { searchParams: Promise
   const rows = (must(await q, 'invoices') as Invoice[]).map(r => ({ ...r, total: Number(r.total), taxable: Number(r.taxable), paid_amount: Number(r.paid_amount) }));
   const live = rows.filter(r => r.status === 'sent');
   const tally = await salesVsRegister('FTG').catch(() => null);
+  const deleted = ((await db().from('acc_deleted_invoices').select('id,number,reason,deleted_by,deleted_at,name:snapshot->bill_to->>name,total:snapshot->>total').eq('entity_id', entity.id).order('deleted_at', { ascending: false }).limit(20)).data || []) as unknown as { id: string; number: string; reason: string; deleted_by: string; deleted_at: string; name: string; total: string }[];
   const sales = await salesToPost('FTG').catch(() => null);
 
   return (
     <>
       <div className="row"><h1>Invoice register</h1><div className="spacer" /><a className="btn" href="/invoices/new">+ One-off invoice</a></div>
-      <p className="sub">Every invoice ever made here — nothing is overwritten. Cancelled ones stay, struck through.</p>
+      <p className="sub">Every invoice made here. Cancelled ones stay, struck through. Only the last one can be deleted.</p>
       {sales?.on && sales.lines.length > 0 && <NotOpen company={(entity as { tally_company?: string | null }).tally_company} />}
       {sales?.on && sales.lines.length > 0 && <PostSales one={sales.one} canWrite={u.role !== 'viewer'} lines={sales.lines} />}
       {tally && <TallyCheck t={tally} />}
@@ -54,6 +55,8 @@ export default async function Invoices({ searchParams }: { searchParams: Promise
           );
         })}</tbody>
       </table>
+      {deleted.length > 0 && <details className="card" style={{ marginTop: 16 }}><summary className="small"><b>Deleted invoices ({deleted.length})</b></summary>
+        <ul className="small">{deleted.map(d => <li key={d.id}><span className="mono">{d.number}</span> · {d.name} · ₹{inr(Number(d.total))} · {d.reason} <span className="muted">({d.deleted_by}, {new Date(d.deleted_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' })})</span></li>)}</ul></details>}
     </>
   );
 }

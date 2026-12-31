@@ -67,6 +67,11 @@ Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS.
 3. More Accounts OS modules (Tuk Tuk, Old Union Farm, portfolio): add an `acc_entities` row each; the billing code is already per-entity.
 
 ## Log
+- **31 Dec, 11:30: deleting the last invoice (Dinesh asked through Tanay). BUILT AND TESTED, waiting for the same build as the cancel check.** Needs migration `0020_delete_last_invoice.sql` first (function tested on a real Postgres with pglite).
+  - Delete button only on the last number. Tally must not have it any more (Alt+D there first); a cancelled entry there still blocks it. The page watches Tally and opens the button by itself. For a sent invoice he ticks that the client won't use it.
+  - First use: FTG/346, **before** the January invoices are approved on 1 Jan, else it is no longer the last.
+  - First vendor bill posted: Touch Me Electricals 0582/26-27, ₹1,195, checked against the PDF and Tally: exact. S.R. Trading 3929 was caught as already in Tally.
+  - Offered, not answered: "paid in advance" recognition for January (88 Academics paid ₹28,080 on 30 Dec; matches by itself when their January invoice is sent).
 - **31 Dec, 00:45: cancelled invoices are checked in Tally (Tanay asked). BUILT AND TESTED, waiting for the 31 Dec evening build.** No migration.
   - `tallycancel.ts`: cancelling asks Tally for its sales at once; the invoice page says "still in Tally, press Alt+X" (never delete), and clears by itself once Tally shows it cancelled. States: in_tally, cancelled, gone (deleted instead), never, looking. If the company is closed, it is checked when it opens (`checkCancelled`). Looks only: nothing is cancelled in Tally from here.
   - Cancel is refused while the invoice is on its way to Tally. The form warns if it is in Tally, if money was received, and after the 11th (credit note).

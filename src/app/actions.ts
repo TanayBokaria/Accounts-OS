@@ -63,6 +63,16 @@ export async function cancelAction(id: string, reason: string): Promise<Result> 
   return wrap(async () => { await inv.cancelInvoice(id, reason, u.email); return 'Cancelled'; });
 }
 
+/** Can the last invoice be deleted yet? Asked while its Delete panel is open. */
+export async function deleteStateAction(id: string) {
+  await requireUser(true);
+  const { deleteState } = await import('@/lib/tallycancel');
+  return deleteState(id, true);
+}
+export async function deleteInvoiceAction(id: string, reason: string, clientKnows: boolean): Promise<{ ok: true } | { ok: false; error: string }> {
+  const u = await requireUser(true);
+  try { const { deleteLastInvoice } = await import('@/lib/tallycancel'); await deleteLastInvoice(id, reason, clientKnows, u.email); revalidatePath('/', 'layout'); return { ok: true }; } catch (e) { return { ok: false, error: (e as Error).message.replace(/^delete: /, '') }; }
+}
 /** Is this cancelled invoice still in Tally? Asked while its page is open. */
 export async function cancelStateAction(id: string) {
   await requireUser();

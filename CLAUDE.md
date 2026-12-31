@@ -11,7 +11,7 @@ Bokaria Group accounts portal. First module: **Find The Gap (Antispot coworking)
 - Cron: `vercel.json` → `/api/cron/prepare` on the 25th prepares next month's drafts and emails Dinesh. Nothing is approved or sent automatically.
 
 ## Rules that matter
-- **Dinesh approves every invoice.** Numbers are given only on approval (`acc_take_number`), in member order, never reused. Cancelled invoices stay in the register.
+- **Dinesh approves every invoice.** Numbers are given only on approval (`acc_take_number`), in member order. Cancelled invoices stay in the register and keep their number. Only the **last** invoice of the series can be deleted, giving its number to the next one (Tanay, 31 Dec 2026): `deleteLastInvoice` / `acc_delete_last_invoice`, only with no payment, before the GST return is due, once a fresh read shows Tally no longer has the number, and with a copy kept in `acc_deleted_invoices`. Never loosen those checks without Tanay's OK.
 - Rates live in `acc_billing_items` with `effective_from/to` — a rate change closes the old line and opens a new one (history kept, with `source`).
 - GST: 18% on SAC 997212. Place of supply = member `state_code` (from GSTIN, or set for URP). Same state as FTG (33) → CGST 9 + SGST 9, else IGST 18. Each tax rounded to the rupee.
 - Part months are prorated by days and flagged (matches Dinesh's Outsource Pro 22–31 Dec seat: ₹2,258).

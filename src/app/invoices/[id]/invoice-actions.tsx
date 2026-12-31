@@ -1,6 +1,7 @@
 'use client';
 import { useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
+import DeleteInvoice from './delete-invoice';
 import type { Line } from '@/lib/billing';
 import { inr, todayIST } from '@/lib/money';
 import LineEditor from '@/app/line-editor';
@@ -8,13 +9,13 @@ import { approveAction, cancelAction, creditNoteAction, editLinesAction, payment
 
 type Props = {
   inv: { id: string; status: 'draft' | 'approved' | 'sent' | 'cancelled'; number: string | null; total: number; taxable: number; lines: Line[]; date: string; emailTo: string; emailCc: string; memberId: string | null; fromRun: boolean; period: string };
-  canWrite: boolean; canRevise: boolean; reviseBy: string; inTally: boolean; returnDue: boolean; paid: number;
+  canWrite: boolean; canRevise: boolean; reviseBy: string; inTally: boolean; returnDue: boolean; paid: number; last: boolean;
 };
 
-export default function InvoiceActions({ inv, canWrite, canRevise, reviseBy, inTally, returnDue, paid }: Props) {
+export default function InvoiceActions({ inv, canWrite, canRevise, reviseBy, inTally, returnDue, paid, last }: Props) {
   const router = useRouter();
   const [busy, start] = useTransition();
-  const [mode, setMode] = useState<null | 'edit' | 'revise' | 'cancel' | 'credit' | 'pay'>(inv.status === 'draft' ? 'edit' : null);
+  const [mode, setMode] = useState<null | 'edit' | 'revise' | 'cancel' | 'credit' | 'pay' | 'delete'>(inv.status === 'draft' ? 'edit' : null);
   const [lines, setLines] = useState<Line[]>(inv.lines);
   const [saveRate, setSaveRate] = useState(false);
   const [date, setDate] = useState(inv.date);
@@ -50,6 +51,7 @@ export default function InvoiceActions({ inv, canWrite, canRevise, reviseBy, inT
         {inv.status === 'sent' && <button className="btn" disabled={busy} onClick={() => setMode(mode === 'pay' ? null : 'pay')}>Record payment</button>}
         {inv.status === 'draft' && <button className="btn danger" disabled={busy} onClick={() => confirm('Remove this draft?') && run(() => skipDraftAction(inv.id), () => router.push('/'))}>Remove draft</button>}
         {(inv.status === 'approved' || inv.status === 'sent') && <button className="btn danger" disabled={busy} onClick={() => setMode(mode === 'cancel' ? null : 'cancel')}>Cancel</button>}
+        {last && <button className="btn danger" disabled={busy} onClick={() => setMode(mode === 'delete' ? null : 'delete')}>Delete</button>}
       </div>
 
       {(mode === 'edit' || mode === 'revise') && (
@@ -72,10 +74,12 @@ export default function InvoiceActions({ inv, canWrite, canRevise, reviseBy, inT
         </>
       )}
 
+      {mode === 'delete' && inv.number && <DeleteInvoice id={inv.id} number={inv.number} sent={inv.status === 'sent'} cancelled={inv.status === 'cancelled'} />}
+
       {mode === 'cancel' && (
         <>
           {returnDue && <div className="err small"><b>The GST return for this invoice&apos;s month was due on {reviseBy}.</b> If it has been filed, don&apos;t cancel: make a credit note instead.</div>}
-          <div className="note small">The invoice stays in the register as cancelled and its number is never reused.{!returnDue && inv.status === 'sent' ? ` This is fine until the GST return is filed (due ${reviseBy}); after that, use a credit note.` : ''}
+          <div className="note small">The invoice stays in the register as cancelled and its number is not used again.{last ? ' It is the last invoice, so you can also delete it and use the number for the next one.' : ''}{!returnDue && inv.status === 'sent' ? ` This is fine until the GST return is filed (due ${reviseBy}); after that, use a credit note.` : ''}
             {inTally && <><br /><b>It is in Tally too.</b> After cancelling here you will be told how to cancel it there.</>}
             {paid > 0 && <><br /><b>₹{inr(paid)} has been received against it.</b> It will need a refund, or to be kept as an advance.</>}</div>
           <label className="f">Reason <input value={reason} onChange={e => setReason(e.target.value)} /></label>

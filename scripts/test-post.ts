@@ -4,7 +4,7 @@ import { loadBills, newBill, postBill, postSales, readBill, salesToPost, saveBil
 import { exportTally, setLedger } from '../src/lib/bank';
 import { db } from '../src/lib/db';
 import { cancelInvoice } from '../src/lib/invoices';
-import { cancelState, inTallyNow } from '../src/lib/tallycancel';
+import { cancelState, deleteLastInvoice, deleteState, inTallyNow } from '../src/lib/tallycancel';
 import { salesVsRegister } from '../src/lib/tallyagent';
 let fail = 0;
 const eq = (w: string, g: unknown, x: unknown) => { const ok = JSON.stringify(g) === JSON.stringify(x); if (!ok) fail++; console.log(ok ? `ok   ${w}` : `FAIL ${w}\n  got  ${JSON.stringify(g)}\n  want ${JSON.stringify(x)}`); };
@@ -58,15 +58,24 @@ const err = async (f: () => Promise<unknown>) => { try { await f(); return 'no e
   eq('one fails: the rest are not sent', [(await wait('rz4'))[0], await wait('rz5'), (await state()).imports.some(x => /PAYMENT5/.test(x))], ['failed', ['failed', 'Not sent: an entry approved with this one needs a look first'], false]);
   // Invoices
   const inv = async () => (await salesToPost('FTG'))!, waitDoc = async (id: string, by: 'invoice_id' | 'bill_id') => { for (let i = 0; i < 160; i++) { const p = (await postsFor([id], by)).get(id); if (p && !['queued', 'checking', 'posting', 'verifying'].includes(p.status)) return [p.status, p.message]; await new Promise(r => setTimeout(r, 250)); } return ['timeout', null]; };
-  let sl = await inv(); eq('invoices waiting', [sl.one, sl.lines.map(l => [l.number, l.problem])], [true, [['FTG/401/26-27', null], ['FTG/402/26-27', null], ['FTG/403/26-27', null], ['FTG/404/26-27', 'Not in Tally: Nobody Here'], ['FTG/405/26-27', null]]]);
+  let sl = await inv(); eq('invoices waiting', [sl.one, sl.lines.filter(l => !/40[6-9]|390/.test(l.number)).map(l => [l.number, l.problem])], [true, [['FTG/401/26-27', null], ['FTG/402/26-27', null], ['FTG/403/26-27', null], ['FTG/404/26-27', 'Not in Tally: Nobody Here'], ['FTG/405/26-27', null]]]);
   eq('first one alone', /Post one invoice first/.test(await err(() => postSales('FTG', [{ id: 'i1', total: 11800 }, { id: 'i3', total: 5900 }], 'x'))), true);
   eq('total changed', /changed since/.test(await err(() => postSales('FTG', [{ id: 'i1', total: 1 }], 'x'))), true);
   await postSales('FTG', [{ id: 'i1', total: 11800 }], 'dinesh@x'); eq('invoice posted', await waitDoc('i1', 'invoice_id'), ['posted', null]);
   const sv = (await state()).books['FIND THE GAP'].find(x => (x as unknown as { num: string }).num === 'FTG/401/26-27')!; eq('  as approved', sv.rows, [['Ms. DORATHY', '-11800.00'], ['Antispot Coworking Membership-Rent Income', '10000.00'], ['Output CGST @ 9%', '900.00'], ['Output SGST @ 9%', '900.00']]);
-  sl = await inv(); eq('leaves the list; now several at once', [sl.one, sl.lines.length], [false, 4]);
+  sl = await inv(); eq('leaves the list; now several at once', [sl.one, sl.lines.filter(l => !/40[6-9]|390/.test(l.number)).length], [false, 4]);
   await postSales('FTG', [{ id: 'i2', total: 5900 }, { id: 'i3', total: 5900 }], 'dinesh@x');
   const had = await waitDoc('i2', 'invoice_id'); eq('entered by hand before: not sent, difference shown', [had[0], /already had this invoice.*differs from here/.test(had[1] || '')], ['already', true]);
   eq('the next one still goes', await waitDoc('i3', 'invoice_id'), ['posted', null]);
+  // Deleting the last invoice
+  const L6 = '22222222-2222-4222-8222-222222222222'; const untilDel = async (want: string) => { let d; for (let i = 0; i < 90; i++) { d = await deleteState(L6, true); if (d.tally === want) break; await new Promise(r => setTimeout(r, 1000)); } return d?.tally; };
+  eq('not the last one: cannot be deleted', [(await deleteState('i1')).last, /not the last invoice/.test(await err(() => deleteLastInvoice('i1', 'x', true, 'x')))], [false, true]);
+  eq('in Tally: seen', await untilDel('in'), 'in');
+  eq('  refused while it is there', /still in Tally/.test(await err(() => deleteLastInvoice(L6, 'meeting off', true, 'x'))), true);
+  await fetch(T + '/void?' + encodeURIComponent('FTG/406/26-27')); await new Promise(r => setTimeout(r, 45e3)); eq('  only cancelled there: number still used', await untilDel('in'), 'in');
+  await fetch(T + '/del?' + encodeURIComponent('FTG/406/26-27')); eq('  deleted in Tally: clear', await untilDel('clear'), 'clear');
+  eq('  client must know', /client will not use/.test(await err(() => deleteLastInvoice(L6, 'meeting off', false, 'x'))), true);
+  eq('  deleted, number given back', [(await deleteLastInvoice(L6, 'meeting off', true, 'dinesh@x')).number, (await db().from('acc_number_series').select('next_seq').single()).data!.next_seq, (await db().from('acc_invoices').select('id').eq('id', L6)).data!.length], ['FTG/406/26-27', 406, 0]);
   // Cancelling: is it still in Tally?
   const till = async (id: string, want: string) => { let c; for (let i = 0; i < 90; i++) { c = await cancelState(id, true); if (c?.state === want) break; await new Promise(r => setTimeout(r, 1000)); } return c?.state; };
   await db().from('acc_tally_agents').update({ companies: ['FIND THE GAP', 'The Stubborn Baker'] }).is('revoked_at', null);
