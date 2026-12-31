@@ -18,48 +18,52 @@ Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS.
 | Step | State |
 |---|---|
 | Schema (migrations 0001–0020) | ✅ applied |
-| Seed: 34 members, 38 rate lines, Dec invoices FTG/306–339 (₹10,01,534). FTG/305, 340–343 (made by Dinesh by hand) imported. Next no. FTG/344/26-27 | ✅ applied |
+| Seed: 34 members, 38 rate lines, Dec invoices FTG/306–339 (₹10,01,534). FTG/305, 340–343 (made by Dinesh by hand) imported. Next number on 31 Dec: FTG/346/26-27 | ✅ applied |
 | App build | ✅ passes (`npx next build`) |
 | GitHub repo + Vercel project (functions in Mumbai, bom1) + env SUPABASE_URL, SESSION_SECRET, CRON_SECRET, APP_URL | ✅ |
 | `SUPABASE_SERVICE_ROLE_KEY` in Vercel | ✅ Tanay pasted |
 | Google OAuth client: GCP project `accounts-os` (number 789071900727) in intermode.in, owned by **admin@intermode.in**, Internal, Gmail API on, Drive API on (23 Dec), scopes openid/email/gmail.send; `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` in Vercel | ✅ Google accepts client + redirect |
 | Live smoke test (all pages, PDF, CSV) with a 10-minute viewer test session | ✅ 7 Dec |
 | Dinesh signs in and connects ftgaccounts in Settings (Gmail send + Sheets read-only) | ✅ 8 Dec 17:42 |
-| Bank receipts sync from the "Bank Recd" sheet (on page open if older than 10 min, daily cron 11:00 IST, Sync now button) | ✅ built; starts once ftgaccounts is connected |
-| January dry run, sent to Tanay only, compared with Dinesh's way | ⏳ late Dec |
+| Bank receipts sync from the "Bank Recd" sheet (on page open if older than 10 min, daily cron 11:00 IST, Sync now button) | ✅ live |
+| January drafts (prepared 25 Dec) | 35 drafts, ₹10,49,610, none approved at 12:46 on 31 Dec. 34 are dated 1 Jan; Veer Maritime is dated 21 Jan |
 | Go live: January invoices from the tool | 🎯 1 Jan 2027 |
 | **Bank → Tally** (`/bank`, `/tsb/bank`): every e-statement line gets a ledger from rules, Dinesh's bank sheet and what he enters in Tally; he checks, downloads one Excel file and imports it into Tally. Refuses names Tally doesn't have, never includes what is already in Tally, warns when a download never arrived | ✅ live for FTG and TSB; Dinesh using it from 22 Dec |
 | n8n workflow `LjP2DsxkXJ5XJi5v` posts each real statement to `/api/bank/statement` (nodes "Real Statement?" → "Send to Accounts OS", errors don't stop the sheet path) | ✅ published 11 Dec |
 | Statements 30 Nov – 10 Dec backfilled into `acc_bank_txns`, all days add up | ✅ 11 Dec |
 | Works on phones and tablets (Menu button below 1100px, tables become cards on phones, fixed Approve/Send bar, home-screen icon) | ✅ 18 Dec |
-| **Tally helper, stage 1 (read only)**: PowerShell helper 1.3.0 on Dinesh's PC (ports 9000/9001, 10–6 Mon–Sat) reads companies, ledgers, debtor balances, sales and bank vouchers; learns ledger rules after each bank read. See `docs/tally-helper.md` | ✅ installed and running since 21 Dec |
-| **Tally helper, stage 2 (post approved entries straight into Tally)** | ✅ live for FTG and TSB from 28 Dec 2026 evening (helper 1.4.0), one entry at a time, off switch per business in Settings → Tally. 21 entries posted and read back correctly on day one (29 Dec) |
+| **Tally helper, stage 1 (read only)**: PowerShell helper on Dinesh's PC (ports 9000/9001, 10–6 Mon–Sat) reads companies, ledgers, debtor balances, sales and bank vouchers; learns ledger rules after each bank read. See `docs/tally-helper.md` | ✅ installed and running since 21 Dec |
+| **Tally helper, stage 2 (post approved entries straight into Tally)** | ✅ live for FTG and TSB from 28 Dec 2026 evening (helper 1.4.0), off switch per business in Settings → Tally. Posted by 31 Dec 12:46: FTG 8 bank lines, 2 invoices, 1 bill; TSB 31 bank lines, 2 bills |
+| **Invoices and vendor bills into Tally** (`/invoices`, `/bills`, `/tsb/bills`) | ✅ live 30 Dec: invoices FTG only; bills FTG and TSB |
+| **Cancel check in Tally, delete the last invoice, paid in advance** | ✅ live 31 Dec |
 | **The Stubborn Baker (TSB)**: second business (migration 0006), own nav section, Bank → Tally at `/tsb/bank` | ✅ live 21 Dec: account 000563700001813 set; statements auto-forwarded from tanvi.bokaria@gmail.com to tanay@findthegap.in, opened by n8n with TSB's password and sent to Accounts OS only (never Dinesh's FTG sheet); 88 ledger rules (86 learned from Tally); 1–20 Dec backfilled. First forwarded statement confirmed end to end 22 Dec; 122+ ledger rules |
 
-## Waiting on (23 Dec 2026)
+## Waiting on (31 Dec 2026, 12:46)
+Done today by Dinesh: FTG/346 deleted here and in Tally (12:32), D Earth's rate ended 31 Dec, every bank line since 1 Dec cleared for FTG and TSB.
 - **Dinesh**
-  - Clear FTG 15–22 Dec (20 lines, incl. the ₹4,205 split on 19 Dec, which he must confirm again) and TSB 11–21 Dec (23 lines). The 6–14 Dec and 4 Dec imports are confirmed in Tally.
-  - Dot 6's third ₹1,770 (19 Dec): ask them. Extra hour on 18 Dec → revise FTG/342 to 3 hours (₹5,310); another date → one-off invoice from Accounts OS; paid by mistake → tell Tanay.
-  - What Dot 6's extra ₹1,770 on 19 Dec is for (three × ₹1,770 received, FTG/342 is ₹3,540).
-- **Tanay/Dinesh:** does Sofia Ashraf renew monthly after 15 Jan 2027? If yes, add a rate line and set her to active; she also needs an email address.
-  - Look through FTG's learned rules once (Rules card on the Bank page).
-- **Dinesh:** one sample of his monthly TDS journal (which TDS Receivable ledger he uses in FY 2026-27, narration, date), so the tool can draft it. Not built until he sends it.
-- **Raja:** confirm Tally backups; block ports 9000/9001 from the LAN.
-- **To check when it happens:** the first **split** voucher (19 Dec) imports as one receipt with two names; January drafts on 25 Dec (Outsource Pro = one line, 3 seats).
+  - Nexotok: rate and start date. Its January draft is ₹0 and can't be approved until then.
+  - SingX: confirm 11 seats × ₹7,000 for January (₹90,860); the rate line is already in.
+  - S.R. Trading 3929 (₹1,878): was the GST (₹143.32 + ₹143.32) left out in Tally on purpose?
+  - Dot 6 receipts not matched to an invoice: ₹1,770 (19 Dec), ₹500 and ₹90 (26 Dec). Also ₹1,180 from an unnamed co-working customer (19 Dec).
+  - Tally's "Load companies on startup" set for both companies, in one window.
+  - One sample of his monthly TDS journal. The feature isn't built until he sends it.
+  - What he asks individuals for as KYC documents.
+- **Tanay:** does Sofia Ashraf renew after 15 Jan 2027? If yes: rate line, active, email address.
+- **Raja:** a restore test of the Tally backup; block ports 9000/9001 on Dinesh's PC from other PCs only (Lakshmi's tool uses the same ports on her own PC).
+- **Offered to Tanay, not answered:** daily check of the bank balance against Tally.
+- **To check when it happens:** 88 Academics' January invoice (first "paid in advance" email and match); the first invoice approved in January takes FTG/346.
 
 ## Open questions
 - "INVOICE" vs "TAX INVOICE" title: check with the CA. It's `acc_entities.invoice_title`.
-- Is Instaspaces / Pegasus (₹7,000, FTG/339) billed every month?
 - Outsource Pro: one line of 3 seats from Jan 2027 (Dinesh, 22 Dec 2026). Done.
 
 ## Next pieces of work
-- **KYC upload to Drive (built 23 Dec, Tanay OK'd Drive access; live since 23 Dec 13:00).** To switch on: enable the Google Drive API in the `accounts-os` GCP project, then Dinesh presses Reconnect in Settings and ticks all three boxes. Then try it on Nexotok (not a member in the tool yet). Upload on the member page, straight from the browser to the member's folder under `acc_entities.docs_root_url`; find or create the folder; checklist by firm type; add only, never delete. Needs a Drive scope on ftgaccounts' connection (probably full `drive`, as `drive.file` can't see folders the app didn't make) and Dinesh reconnecting. 21 of 37 members have a folder linked. Checklists as Dinesh's own emails ask for them:
+- **KYC upload to Drive (built 23 Dec, Tanay OK'd Drive access; live since 23 Dec 13:00).** Upload on the member page, straight from the browser to the member's folder under `acc_entities.docs_root_url`; find or create the folder; checklist by firm type; add only, never delete. Needs a Drive scope on ftgaccounts' connection (probably full `drive`, as `drive.file` can't see folders the app didn't make) and Dinesh reconnecting. 21 of 37 members have a folder linked. Checklists as Dinesh's own emails ask for them:
   - **Private limited** (Nexotok, 21 Dec 2026): incorporation certificate; MOA and AOA; MCA master data; mobile and email of MD/CEO; PAN, TAN, GST; all directors' Aadhaar and PAN; bank details/cancelled cheque; business write-up on letterhead.
   - **Partnership/LLP** (Tri-Bee, 23 Jan 2026): partnership deed; list of partners/MCA data; registration of firm; Form A; all partners' PAN and Aadhaar; firm's PAN, TAN, GST; bank details/cancelled cheque; write-up.
   - **Proprietorship** (Lexworth, 8 Oct 2026): PAN, TAN, Aadhaar, GST; address proof, mobile and email of proprietor; bank details/cancelled cheque; write-up on letterhead attested by the proprietor.
   - **Individual:** no separate list found in his mail; proposed PAN, Aadhaar, address proof, mobile and email, bank details, with GST/TAN only if they have them. To confirm.
 - **Writing to Tally (Tanay's goal, 23 Dec):** scorecard (built 23 Dec) → Dinesh approves and the tool posts → coworking invoices → automatic posting last, one entry type at a time. Salaries, bonuses, advances, drawings, deposits and splits always wait for Dinesh. Before the first write: backups and a restore test, trial on a copy company, unique ID per entry, read-back, daily limit and off switch, tighter helper self-update.
-- Compare January's drafts with Dinesh's way before 1 Jan.
 - Aveline (reception@intermode.in) raises FTG's concentrate invoices directly in Tally with plain numbers (149 on 21 Dec), a separate series from FTG/n. The tool already reads them; they could help suggest who a Google Pay receipt is from.
 0. **Instaspaces renewals (Tanay, 21 Dec):** Instaspaces (Pegasus) is billed only when they send a renewal request, and Dinesh does it by hand today. Later: spot the renewal request when it arrives, draft the invoice in Dinesh's exact format with the right company details, and send it once he approves. Peacock Wealth Management is no longer a member.
 1. ~~Payments~~ done 7 Dec (sheet sync). Old note: the bank-credits automation (Apps Script in tanay@findthegap.in + n8n) should also POST each matched receipt to Accounts OS. That marks invoices paid and makes the Dues page live. Then switch the "FTG coworking dues check" scheduled task (`trig_01D9mNag6sEeutfFh2kS8xT9`) to read the register.
@@ -70,19 +74,18 @@ Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS.
 - **31 Dec, 11:50: paid in advance. Put live 31 Dec, late morning, at Tanay's request (second build that day).** `src/lib/advance.ts`. A receipt for exactly the unsent invoice's amount (in full or less TDS), from a member who owes nothing sent, is shown as an advance on Dues, the month page and the invoice. The invoice email adds "We have received your payment of ₹… on …", and the receipt is matched after sending even when it came up to 62 days early. Set aside on Dues stops all of it. No database change.
   - Live data: only 88 Academics (₹28,080 on 30 Dec, January ₹30,680 less ₹2,600 TDS).
   - Tests: `scripts/test-advance.ts`; `scripts/test-advance-flow.ts` (needs the stand-in `server8.mjs`). `test-post.ts` re-run in full: all pass.
-- **31 Dec, 11:30: deleting the last invoice (Dinesh asked through Tanay). BUILT AND TESTED, waiting for the same build as the cancel check.** Migration `0020_delete_last_invoice.sql` applied and build put live 31 Dec, late morning, on Tanay's yes: that is the 31 Dec build (function tested on a real Postgres with pglite).
+- **31 Dec, 11:30: deleting the last invoice (Dinesh asked through Tanay). LIVE 31 Dec 11:27.** Migration `0020_delete_last_invoice.sql` applied and build put live 31 Dec, late morning, on Tanay's yes: that is the 31 Dec build (function tested on a real Postgres with pglite).
   - Delete button only on the last number. Tally must not have it any more (Alt+D there first); a cancelled entry there still blocks it. The page watches Tally and opens the button by itself. For a sent invoice he ticks that the client won't use it.
-  - First use: FTG/346, **before** the January invoices are approved on 1 Jan, else it is no longer the last.
+  - First use: FTG/346, deleted by Dinesh 31 Dec 12:32 after he removed it in Tally. The number is free again.
   - First vendor bill posted: Touch Me Electricals 0582/26-27, ₹1,195, checked against the PDF and Tally: exact. S.R. Trading 3929 was caught as already in Tally.
-  - Offered, not answered: "paid in advance" recognition for January (88 Academics paid ₹28,080 on 30 Dec; matches by itself when their January invoice is sent).
-- **31 Dec, 00:45: cancelled invoices are checked in Tally (Tanay asked). BUILT AND TESTED, waiting for the 31 Dec evening build.** No migration.
+- **31 Dec, 00:45: cancelled invoices are checked in Tally (Tanay asked). LIVE 31 Dec 11:27.** No migration.
   - `tallycancel.ts`: cancelling asks Tally for its sales at once; the invoice page says "still in Tally, press Alt+X" (never delete), and clears by itself once Tally shows it cancelled. States: in_tally, cancelled, gone (deleted instead), never, looking. If the company is closed, it is checked when it opens (`checkCancelled`). Looks only: nothing is cancelled in Tally from here.
   - Cancel is refused while the invoice is on its way to Tally. The form warns if it is in Tally, if money was received, and after the 11th (credit note).
   - Invoices page lists "Cancelled here, still in Tally" and "Cancelled in Tally, not here"; the second kind is no longer offered for posting.
   - `matchKnownFirst`: of two identical bank lines, the one not posted is no longer taken for already in Tally. Never happened in live data since 1 Nov.
   - **Tanay said no** to reading his mails for cancellations. Don't build it.
   - Tests: `scripts/test-twins.ts` added; the cancel cases are in `scripts/test-post.ts`.
-  - 30 Dec: FTG/345 and 346 posted and read back correct, GST status included; FTG/344 corrected by Dinesh. First real vendor bill tried was a proforma (removed, right). FTG/346 is to be cancelled (meeting off); D Earth's rate needs an end date.
+  - 30 Dec: FTG/345 and 346 posted and read back correct, GST status included; FTG/344 corrected by Dinesh. First real vendor bill tried was a proforma (removed, right). FTG/346 (meeting off) and D Earth's rate: both done 31 Dec.
 - **30 Dec, second build 12:10 (Tanay: "take all pending items live now").** Everything below marked "waits for the evening build" is in it. Invoice posting (FTG) and vendor bill posting (FTG, TSB) switched on after it, on the same instruction. Older notes below saying these are off are history.
 - **30 Dec, 11 am: how Dinesh enters things in Tally (read from both books).**
   - Coworking invoices (FTG): type Sales, accounting view, number = FTG/n, bill ref New Ref = the number, one income ledger, party GSTIN/state/place of supply filled in. Same as `docImport`.
