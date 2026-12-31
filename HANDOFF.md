@@ -2,7 +2,7 @@
 
 Keep this file current. Anyone (person or Claude session) picking up the work starts here, then reads `CLAUDE.md` for the rules.
 
-_Last updated: 30 Dec 2026_
+_Last updated: 31 Dec 2026_
 
 ## What this is
 Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS. It replaces Dinesh's AutoCrat mail-merge and the invoices he types by hand. Dinesh approves every invoice before it goes out (Tanay's rule).
@@ -17,7 +17,7 @@ Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS.
 ## Status
 | Step | State |
 |---|---|
-| Schema (migrations 0001–0019) | ✅ applied |
+| Schema (migrations 0001–0020) | ✅ applied |
 | Seed: 34 members, 38 rate lines, Dec invoices FTG/306–339 (₹10,01,534). FTG/305, 340–343 (made by Dinesh by hand) imported. Next no. FTG/344/26-27 | ✅ applied |
 | App build | ✅ passes (`npx next build`) |
 | GitHub repo + Vercel project (functions in Mumbai, bom1) + env SUPABASE_URL, SESSION_SECRET, CRON_SECRET, APP_URL | ✅ |
@@ -67,6 +67,9 @@ Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS.
 3. More Accounts OS modules (Tuk Tuk, Old Union Farm, portfolio): add an `acc_entities` row each; the billing code is already per-entity.
 
 ## Log
+- **31 Dec, 11:50: paid in advance (Tanay's yes). BUILT AND TESTED, NOT LIVE: waiting for the 1 Jan build, just after midnight.** `src/lib/advance.ts`. A receipt for exactly the unsent invoice's amount (in full or less TDS), from a member who owes nothing sent, is shown as an advance on Dues, the month page and the invoice. The invoice email adds "We have received your payment of ₹… on …", and the receipt is matched after sending even when it came up to 62 days early. Set aside on Dues stops all of it. No database change.
+  - Live data: only 88 Academics (₹28,080 on 30 Dec, January ₹30,680 less ₹2,600 TDS).
+  - Tests: `scripts/test-advance.ts`; `scripts/test-advance-flow.ts` (needs the stand-in `server8.mjs`). `test-post.ts` re-run in full: all pass.
 - **31 Dec, 11:30: deleting the last invoice (Dinesh asked through Tanay). BUILT AND TESTED, waiting for the same build as the cancel check.** Migration `0020_delete_last_invoice.sql` applied and build put live 31 Dec, late morning, on Tanay's yes: that is the 31 Dec build (function tested on a real Postgres with pglite).
   - Delete button only on the last number. Tally must not have it any more (Alt+D there first); a cancelled entry there still blocks it. The page watches Tally and opens the button by itself. For a sent invoice he ticks that the client won't use it.
   - First use: FTG/346, **before** the January invoices are approved on 1 Jan, else it is no longer the last.

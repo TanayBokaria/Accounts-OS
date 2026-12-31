@@ -1,7 +1,7 @@
 import { notFound } from 'next/navigation';
 import { requireUser } from '@/lib/auth';
 import { db, must } from '@/lib/db';
-import { getInvoice, paymentState, reviseDeadline } from '@/lib/invoices';
+import { advancesFor, getInvoice, paymentState, reviseDeadline } from '@/lib/invoices';
 import { dmy, inr, STATES, todayIST } from '@/lib/money';
 import { cancelState, deleteState, inTallyNow } from '@/lib/tallycancel';
 import CancelledTally from './cancelled-tally';
@@ -27,6 +27,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
   const cancelled = inv.status === 'cancelled' ? await cancelState(id).catch(() => null) : null;
   const tally = inv.number && (inv.status === 'approved' || inv.status === 'sent') ? await inTallyNow(id).catch(() => null) : null;
   const last = !!inv.number && (await deleteState(id).catch(() => null))?.last === true;
+  const adv = inv.status === 'draft' || inv.status === 'approved' ? (await advancesFor(inv.entity_id).catch(() => null))?.get(id) : undefined;
   const ps = paymentState(inv);
   const canRevise = inv.status === 'sent' && todayIST() <= reviseDeadline(inv.invoice_date);
 
@@ -43,6 +44,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
       {inv.status === 'cancelled' && <div className="err">Cancelled: {inv.cancel_reason}</div>}
       {cancelled && <CancelledTally id={inv.id} number={inv.number!} first={cancelled} last={last} />}
       {inv.status === 'cancelled' && inv.paid_amount > 0 && <div className="note">₹{inr(inv.paid_amount)} was received against this invoice. Refund it or keep it as an advance.</div>}
+      {adv && <div className="ok">Paid in advance: ₹{inr(adv.amount)} received on {dmy(adv.paid_on)}{adv.tds ? ` (₹${inr(adv.tds)} TDS deducted)` : ''}. Send the invoice as usual. The email will say the payment has been received, and the invoice will then show as paid.</div>}
       {inv.notes && <div className="note">{inv.notes}</div>}
 
       <div className="two">

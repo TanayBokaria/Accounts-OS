@@ -1,6 +1,6 @@
 import { requireUser } from '@/lib/auth';
 import { allRows, db, must } from '@/lib/db';
-import { getEntity, Invoice, paymentState } from '@/lib/invoices';
+import { advancesFor, getEntity, Invoice, paymentState } from '@/lib/invoices';
 import { syncIfStale, syncState } from '@/lib/banksync';
 import { after } from 'next/server';
 import { dmy, inr } from '@/lib/money';
@@ -35,6 +35,7 @@ export default async function Dues() {
     });
   const total = due.reduce((s, r) => s + r.balance, 0), expected = due.reduce((s, r) => s + r.expected, 0);
 
+  const adv = new Map([...(await advancesFor(entity.id).catch(() => new Map())).values()].map(a => [a.payment, a]));
   const loose = must(looseR, 'unmatched') as unknown as
     { id: string; paid_on: string; amount: number; particulars: string | null; member_id: string | null; acc_members: { short_name: string | null; name: string } | null }[];
 
@@ -58,7 +59,7 @@ export default async function Dues() {
         <>
           <h2>Receipts not matched to an invoice ({loose.length})</h2>
           <p className="small muted">Co-working money in the bank sheet that the app couldn&apos;t tie to an open invoice — cash or Google Pay with no payer yet, day passes, or a name it doesn&apos;t know. Match it, or set it aside if it isn&apos;t an invoice payment.</p>
-          <Unmatched receipts={loose.map(l => ({ id: l.id, paid_on: l.paid_on, amount: Number(l.amount), particulars: l.particulars || '', member: l.acc_members?.short_name || l.acc_members?.name || null }))}
+          <Unmatched receipts={loose.map(l => ({ id: l.id, paid_on: l.paid_on, amount: Number(l.amount), particulars: l.particulars || '', member: l.acc_members?.short_name || l.acc_members?.name || null, advance: adv.has(l.id) }))}
             invoices={due.map(d => ({ id: d.id, label: `${d.number} · ${d.acc_members?.short_name || d.bill_to.name} · ₹${inr(d.balance)}`, taxable: d.taxable }))} canWrite={u.role !== 'viewer'} />
         </>
       )}

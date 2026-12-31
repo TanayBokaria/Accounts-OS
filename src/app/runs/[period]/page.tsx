@@ -1,8 +1,8 @@
 import { notFound } from 'next/navigation';
 import { requireUser } from '@/lib/auth';
 import { db, must } from '@/lib/db';
-import { getEntity, Invoice } from '@/lib/invoices';
-import { monthEnd, monthLabel } from '@/lib/money';
+import { advancesFor, getEntity, Invoice } from '@/lib/invoices';
+import { dmy, inr, monthEnd, monthLabel } from '@/lib/money';
 import RunBoard from './run-board';
 
 export const dynamic = 'force-dynamic';
@@ -19,10 +19,12 @@ export default async function RunPage({ params }: { params: Promise<{ period: st
   const rows = must(await q, 'invoices') as (Invoice & { acc_members: { short_name: string | null; created_at: string; deducts_tds: boolean } | null; acc_invoice_lines: Invoice['lines'] })[];
   const conn = must(await db().from('acc_mail_connections').select('email').eq('email', entity.sender_email || '').maybeSingle(), 'mail');
 
+  const adv = await advancesFor(entity.id).catch(() => new Map());
+
   const list = rows.map(r => ({
     id: r.id, number: r.number, status: r.status, name: r.bill_to.name, short: r.acc_members?.short_name || null,
     order: r.number ? `0${String(r.seq).padStart(6, '0')}` : `1${r.acc_members?.created_at || r.created_at}`,
-    tax_type: r.tax_type, taxable: Number(r.taxable), total: Number(r.total), flags: r.flags || [], email_to: r.email_to, tds: !!r.acc_members?.deducts_tds,
+    tax_type: r.tax_type, taxable: Number(r.taxable), total: Number(r.total), flags: [...(adv.has(r.id) ? [{ level: 'info' as const, text: `Paid in advance: ₹${inr(adv.get(r.id).amount)} on ${dmy(adv.get(r.id).paid_on)}${adv.get(r.id).tds ? ', less TDS' : ''}. The email will say so` }] : []), ...(r.flags || [])], email_to: r.email_to, tds: !!r.acc_members?.deducts_tds,
     lines: (r.acc_invoice_lines || []).sort((a, b) => a.sl - b.sl).map(l => ({ ...l, rate: l.rate == null ? null : Number(l.rate), qty: l.qty == null ? null : Number(l.qty), amount: Number(l.amount) })),
     run: r.run_id === run?.id, revised: !!r.gmail_thread_id && r.status === 'approved',
   })).sort((a, b) => a.order.localeCompare(b.order));

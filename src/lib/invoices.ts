@@ -1,10 +1,12 @@
 import 'server-only';
 // Everything that changes invoices goes through here, so every change is checked and logged.
-import { audit, db, must } from './db';
+import { allRows, audit, db, must } from './db';
 import { buildDraft, BillingItem, Entity, Line, Member, PriorInvoice, totalsFor } from './billing';
 import { renderPdf } from './pdf';
 import { sendMail } from './google';
 import { addDays, dmy, firstOfMonth, fyOf, invoiceNumber, creditNoteNumber, monthLabel, amountInWords, computeTax, monthEnd } from './money';
+
+import { findAdvances, withAdvance, type Advance, type AdvInv, type AdvPay } from './advance';
 
 export type Invoice = {
   id: string; entity_id: string; run_id: string | null; member_id: string | null; number: string | null; seq: number | null; fy: string | null;
@@ -167,6 +169,19 @@ export async function pdfFor(inv: Invoice, entity?: Entity) {
   });
 }
 
+/** Members who have already paid the exact amount of an invoice not sent yet, by invoice. */
+export async function advancesFor(entityId: string): Promise<Map<string, Advance>> {
+  const pays = await allRows<AdvPay>(() => db().from('acc_payments').select('id,member_id,paid_on,amount').eq('entity_id', entityId).is('invoice_id', null).is('matched_by', null).not('member_id', 'is', null).order('id'), 'receipts');
+  if (!pays.length) return new Map();
+  const ids = [...new Set(pays.map(p => p.member_id!))];
+  const [inv, mem] = await Promise.all([
+    allRows<AdvInv>(() => db().from('acc_invoices').select('id,member_id,invoice_date,taxable,total,status,paid_amount').eq('entity_id', entityId).in('member_id', ids).in('status', ['draft', 'approved', 'sent']).order('id'), 'their invoices'),
+    db().from('acc_members').select('id,deducts_tds').in('id', ids),
+  ]);
+  const deducts = new Set((must(mem, 'members') as { id: string; deducts_tds: boolean }[]).filter(m => m.deducts_tds).map(m => m.id));
+  return new Map(findAdvances(pays.map(p => ({ ...p, amount: Number(p.amount) })), inv.map(i => ({ ...i, taxable: Number(i.taxable), total: Number(i.total), paid_amount: Number(i.paid_amount) })), deducts).map(a => [a.invoice, a]));
+}
+
 /** Email one approved invoice from the accounts mailbox. A revised invoice goes as a reply in the same thread. */
 export async function sendInvoice(id: string, actor: string) {
   const inv = await getInvoice(id);
@@ -179,16 +194,18 @@ export async function sendInvoice(id: string, actor: string) {
   const revised = !!inv.gmail_thread_id;
   const period = inv.period_label;
   const subject = (revised ? 'Re: ' : '') + entity.email_subject.replaceAll('{period}', period);
+  const paid = revised ? undefined : (await advancesFor(entity.id).catch(() => new Map<string, Advance>())).get(id);
+  const body = entity.email_body.replaceAll('{period}', period);
   const text = revised
     ? `Dear Sir/Madam,\n\nPlease find the attached revised invoice for ${period}${inv.notes ? '.\n\n' + inv.notes : ''}\n\nRegards,\nFTG Accounts`
-    : entity.email_body.replaceAll('{period}', period);
+    : paid ? withAdvance(body, paid) : body;
   const sent = await sendMail({
     from: entity.sender_email!, fromName: 'FTG Accounts', to: inv.email_to, cc: inv.email_cc, subject, text,
     attachments: [{ filename: fileName(inv.number), content: pdf, type: 'application/pdf' }],
     threadId: inv.gmail_thread_id,
   });
   must(await db().from('acc_invoices').update({ status: 'sent', sent_by: actor, sent_at: new Date().toISOString(), pdf_path: path, gmail_message_id: sent.id, gmail_thread_id: sent.threadId }).eq('id', id), 'mark sent');
-  await audit(actor, revised ? 'invoice.resend_revised' : 'invoice.send', 'invoice', id, { number: inv.number, to: inv.email_to, cc: inv.email_cc, gmail: sent.id });
+  await audit(actor, revised ? 'invoice.resend_revised' : 'invoice.send', 'invoice', id, { number: inv.number, to: inv.email_to, cc: inv.email_cc, gmail: sent.id, ...(paid ? { said_paid: paid.amount } : {}) });
   return { number: inv.number };
 }
 

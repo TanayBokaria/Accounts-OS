@@ -7,6 +7,7 @@ import { allRows, audit, db, must } from './db';
 import { accessTokenFor, forgetToken } from './google';
 import { Entity } from './billing';
 import { fyOf, todayIST } from './money';
+import { ADVANCE_DAYS, settles } from './advance';
 
 export type Receipt = { date: string; amount: number; particulars: string; remarks: string; key: string; tdsNoted: boolean; kind?: 'Coworking' | 'PFC' | 'Other'; deposit?: boolean };
 type Member = { id: string; name: string; short_name: string | null; bank_names: string[]; deducts_tds: boolean };
@@ -135,7 +136,10 @@ export async function syncBankSheet(entity: Entity & { bank_sheet_id: string | n
     let inv: OpenInv | undefined, tds = 0;
     if (m) {
       // The member's oldest unpaid invoice dated no later than 3 days after the receipt.
-      inv = open.find(i => i.member_id === m.id && i.paid_amount < i.total - 1 && i.invoice_date <= addDays(x.date, 3));
+      inv = open.find(i => i.member_id === m.id && i.paid_amount < i.total - 1 && i.invoice_date <= addDays(x.date, 3))
+        // Paid well before the invoice: only when nothing else is owed and the amount is exactly this invoice's.
+        || (open.some(i => i.member_id === m.id && i.paid_amount > 0 && i.paid_amount < i.total - 1) ? undefined
+          : open.find(i => i.member_id === m.id && i.paid_amount === 0 && i.invoice_date <= addDays(x.date, ADVANCE_DAYS) && settles(x.amount, i, m.deducts_tds) !== null));
       if (inv) {
         const net = Math.round(inv.taxable * 1.08);
         if (Math.abs(x.amount - net) <= 2 || (x.tdsNoted && m.deducts_tds)) tds = Math.round((x.amount / 1.08) * 0.1);
