@@ -26,7 +26,7 @@ Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS.
 | Live smoke test (all pages, PDF, CSV) with a 10-minute viewer test session | ✅ 7 Dec |
 | Dinesh signs in and connects ftgaccounts in Settings (Gmail send + Sheets read-only) | ✅ 8 Dec 17:42 |
 | Bank receipts sync from the "Bank Recd" sheet (on page open if older than 10 min, daily cron 11:00 IST, Sync now button) | ✅ live |
-| January drafts (prepared 25 Dec) | 35 drafts, ₹10,49,610, none approved at 12:46 on 31 Dec. 34 are dated 1 Jan; Veer Maritime is dated 21 Jan |
+| January drafts (prepared 25 Dec) | 35 drafts, ₹10,62,590, none approved at 18:10 on 31 Dec. 34 are dated 1 Jan; Veer Maritime is dated 21 Jan |
 | Go live: January invoices from the tool | 🎯 1 Jan 2027 |
 | **Bank → Tally** (`/bank`, `/tsb/bank`): every e-statement line gets a ledger from rules, Dinesh's bank sheet and what he enters in Tally; he checks, downloads one Excel file and imports it into Tally. Refuses names Tally doesn't have, never includes what is already in Tally, warns when a download never arrived | ✅ live for FTG and TSB; Dinesh using it from 22 Dec |
 | n8n workflow `LjP2DsxkXJ5XJi5v` posts each real statement to `/api/bank/statement` (nodes "Real Statement?" → "Send to Accounts OS", errors don't stop the sheet path) | ✅ published 11 Dec |
@@ -38,11 +38,10 @@ Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS.
 | **Cancel check in Tally, delete the last invoice, paid in advance** | ✅ live 31 Dec |
 | **The Stubborn Baker (TSB)**: second business (migration 0006), own nav section, Bank → Tally at `/tsb/bank` | ✅ live 21 Dec: account 000563700001813 set; statements auto-forwarded from tanvi.bokaria@gmail.com to tanay@findthegap.in, opened by n8n with TSB's password and sent to Accounts OS only (never Dinesh's FTG sheet); 88 ledger rules (86 learned from Tally); 1–20 Dec backfilled. First forwarded statement confirmed end to end 22 Dec; 122+ ledger rules |
 
-## Waiting on (31 Dec 2026, 12:46)
-Done today by Dinesh: FTG/346 deleted here and in Tally (12:32), D Earth's rate ended 31 Dec, every bank line since 1 Dec cleared for FTG and TSB.
+## Waiting on (31 Dec 2026, 18:10)
+Done today by Dinesh: FTG/346 deleted here and in Tally (12:32), D Earth's rate ended 31 Dec, every bank line since 1 Dec cleared for FTG and TSB, SingX January checked by him (11 × ₹7,000 + ₹3,000 internet = ₹94,400).
 - **Dinesh**
-  - Nexotok: rate and start date. Its January draft is ₹0 and can't be approved until then.
-  - SingX: confirm 11 seats × ₹7,000 for January (₹90,860); the rate line is already in.
+  - Nexotok (₹8,000 from 1 Jan, draft ₹9,440): the draft says 20 Jan to 19 Feb but is dated 1 Jan, and the member is on calendar months, with the dates typed into the rate line's text, so February's draft would come out wrong. If the cycle is 20th to 19th: member page → Billing "From joining date each month", day 20, and take the dates out of the rate text. No GSTIN entered: confirm they have none.
   - S.R. Trading 3929 (₹1,878): was the GST (₹143.32 + ₹143.32) left out in Tally on purpose?
   - Dot 6 receipts not matched to an invoice: ₹1,770 (19 Dec), ₹500 and ₹90 (26 Dec). Also ₹1,180 from an unnamed co-working customer (19 Dec).
   - Tally's "Load companies on startup" set for both companies, in one window.
