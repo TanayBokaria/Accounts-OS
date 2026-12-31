@@ -67,7 +67,7 @@ Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS.
 3. More Accounts OS modules (Tuk Tuk, Old Union Farm, portfolio): add an `acc_entities` row each; the billing code is already per-entity.
 
 ## Log
-- **31 Dec, 11:30: deleting the last invoice (Dinesh asked through Tanay). BUILT AND TESTED, waiting for the same build as the cancel check.** Needs migration `0020_delete_last_invoice.sql` first (function tested on a real Postgres with pglite).
+- **31 Dec, 11:30: deleting the last invoice (Dinesh asked through Tanay). BUILT AND TESTED, waiting for the same build as the cancel check.** Migration `0020_delete_last_invoice.sql` applied and build put live 31 Dec, late morning, on Tanay's yes: that is the 31 Dec build (function tested on a real Postgres with pglite).
   - Delete button only on the last number. Tally must not have it any more (Alt+D there first); a cancelled entry there still blocks it. The page watches Tally and opens the button by itself. For a sent invoice he ticks that the client won't use it.
   - First use: FTG/346, **before** the January invoices are approved on 1 Jan, else it is no longer the last.
   - First vendor bill posted: Touch Me Electricals 0582/26-27, ₹1,195, checked against the PDF and Tally: exact. S.R. Trading 3929 was caught as already in Tally.
