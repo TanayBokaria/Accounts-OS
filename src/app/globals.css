@@ -242,3 +242,7 @@ details.tallycheck ul.cols { columns: 2; column-gap: 28px; }
 .bline { flex-wrap: nowrap; margin-top: 4px; } .bled { flex: 1; min-width: 0; }
 .t.routine td { vertical-align: top; }
 @media (max-width: 760px) { .billcols { grid-template-columns: minmax(0, 1fr); } .bline { flex-wrap: wrap; border-top: 1px solid var(--line); padding-top: 6px; } .bled { order: -1; flex: 1 0 100%; } .bill .paper iframe { display: none; } .bill .paper img { max-height: 220px; } }
+ul.sendlist { list-style: none; padding: 0; columns: 2; column-gap: 28px; }
+ul.sendlist li { padding: 5px 0; break-inside: avoid; }
+ul.sendlist label { display: flex; gap: 8px; align-items: center; cursor: pointer; }
+@media (max-width: 760px) { ul.sendlist { columns: 1; } ul.sendlist li { padding: 9px 0; } }

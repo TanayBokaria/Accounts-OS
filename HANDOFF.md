@@ -70,6 +70,10 @@ Done today by Dinesh: FTG/346 deleted here and in Tally (12:32), D Earth's rate 
 3. More Accounts OS modules (Tuk Tuk, Old Union Farm, portfolio): add an `acc_entities` row each; the billing code is already per-entity.
 
 ## Log
+- **2 Jan 2027, 15:10: choose who gets an invoice, and future dates wait (Tanay's yes). BUILT AND TESTED, NOT LIVE: waiting for the 3 Jan evening build.** No migration.
+  - Invoices page and month page: approved invoices are ticked; untick to leave one out (not remembered after a reload). `sendInvoice` refuses one dated later than today ("Dated later:") unless sent from its own page after a confirm. Revisions are exempt.
+  - Tanay said no to background sending. Don't build it.
+  - Why: Nexotok joins only on 20 Jan, but FTG/379 was approved dated 2 Jan. Dinesh is asked to delete it before sending the other 32, set the member to start 20 Jan, billed from the 20th, and make the first invoice on 20 Jan.
 - **2 Jan 2027: "Send all" on the Invoices page, and no email sent twice (Tanay asked for both). Put live 2 Jan, afternoon, before the January invoices went out: that day's build.** No migration.
   - Dinesh looked for the button on Invoices; it was only on the month page (`/runs/…`). `send-all.tsx` now shows one card per month: sends every approved invoice one by one, drafts only link to where they are approved.
   - Rule in CLAUDE.md, "Never email a member twice". `MailUnsure` in `google.ts` = Gmail gave no clear answer (no reply, 5xx). `reviseSent` clears `sent_at`, so a revision can go out.

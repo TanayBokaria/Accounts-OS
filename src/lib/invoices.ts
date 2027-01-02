@@ -4,7 +4,7 @@ import { allRows, audit, db, must } from './db';
 import { buildDraft, BillingItem, Entity, Line, Member, PriorInvoice, totalsFor } from './billing';
 import { renderPdf } from './pdf';
 import { MailUnsure, sendMail } from './google';
-import { addDays, dmy, firstOfMonth, fyOf, invoiceNumber, creditNoteNumber, monthLabel, amountInWords, computeTax, monthEnd } from './money';
+import { addDays, dmy, firstOfMonth, fyOf, invoiceNumber, creditNoteNumber, monthLabel, amountInWords, computeTax, monthEnd, todayIST } from './money';
 
 import { findAdvances, withAdvance, type Advance, type AdvInv, type AdvPay } from './advance';
 
@@ -193,13 +193,15 @@ async function looksRepeated(inv: Invoice): Promise<string | null> {
 
 /** Email one approved invoice from the accounts mailbox. A revised invoice goes as a reply in the same thread.
  *  Never twice: it is taken (sent_at is set while still 'approved') before emailing, and given back only when the mail surely did not go. */
-export async function sendInvoice(id: string, actor: string, evenIfRepeated = false) {
+export async function sendInvoice(id: string, actor: string, anyway = false) {
   const inv = await getInvoice(id);
   if (inv.status === 'sent') throw new Error(`${inv.number} was already sent. Nothing was emailed`);
   if (inv.status !== 'approved' || !inv.number) throw new Error(`${inv.number || 'This invoice'} is not approved`);
   if (inv.sent_at) throw new Error(`${inv.number} is being sent, or may already have gone. Nothing was emailed. Open it to check`);
-  if (!inv.gmail_thread_id && !evenIfRepeated) {
-    const other = await looksRepeated(inv);
+  // A revision of one that already went is never early or a repeat.
+  if (!inv.gmail_thread_id && !anyway) {
+    const other = await looksRepeated(inv), early = inv.invoice_date > todayIST();
+    if (early) throw new Error(`${EARLY} ${inv.number} (${inv.bill_to.name}) is dated ${dmy(inv.invoice_date)}.${other ? ` They were also already sent ${other} this month.` : ''} Nothing was emailed. Send it on that day, or from its own page`);
     if (other) throw new Error(`${REPEATED} ${inv.bill_to.name} was already sent ${other} this month. Nothing was emailed. If both are right, open ${inv.number} and send it from there`);
   }
   const mine = new Date().toISOString();
@@ -216,7 +218,7 @@ export async function sendInvoice(id: string, actor: string, evenIfRepeated = fa
     throw err;
   }
 }
-const REPEATED = 'Possible repeat:';
+const REPEATED = 'Possible repeat:', EARLY = 'Dated later:';
 export const TAKEN_MS = 3 * 60e3;
 
 /** Dinesh looked in the Sent folder and the mail is not there: let it be sent again. */

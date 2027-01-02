@@ -33,10 +33,10 @@ export default function InvoiceActions({ inv, canWrite, canRevise, reviseBy, inT
     if (r.ok) { after?.(); router.refresh(); }
   });
 
-  // A possible repeat is held back once; he can still send it after reading which invoice it repeats.
+  // A possible repeat, or one dated later, is held back once; he can still send it after reading why.
   const send = async () => {
     const r = await sendAction(inv.id);
-    if (!r.ok && /^Possible repeat:/.test(r.error) && confirm(`${r.error.split(' Nothing was emailed')[0]}\n\nSend ${inv.number} as well?`)) return sendAction(inv.id, true);
+    if (!r.ok && /^(Possible repeat|Dated later):/.test(r.error) && confirm(`${r.error.split(' Nothing was emailed')[0]}\n\nSend ${inv.number} now anyway?`)) return sendAction(inv.id, true);
     return r;
   };
   const taxable = lines.reduce((s, l) => s + Number(l.amount || 0), 0);

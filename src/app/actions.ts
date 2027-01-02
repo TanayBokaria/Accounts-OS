@@ -34,9 +34,9 @@ export async function allowResendAction(id: string): Promise<Result> {
   return wrap(async () => `${await inv.allowResend(id, u.email)} can be sent again`);
 }
 
-export async function sendAction(id: string, evenIfRepeated = false): Promise<Result> {
+export async function sendAction(id: string, anyway = false): Promise<Result> {
   const u = await requireUser(true);
-  return wrap(async () => { const r = await inv.sendInvoice(id, u.email, evenIfRepeated === true); return `${r.number} sent`; });
+  return wrap(async () => { const r = await inv.sendInvoice(id, u.email, anyway === true); return `${r.number} sent`; });
 }
 
 export async function editLinesAction(id: string, lines: Line[], o: { saveRate: boolean; date?: string; emailTo?: string; emailCc?: string }): Promise<Result> {

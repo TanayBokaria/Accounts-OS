@@ -31,5 +31,10 @@ const err = (p: Promise<unknown>) => p.then(() => 'sent', e => (e as Error).mess
   const A = await get(a); await db().from('acc_invoices').update({ member_id: A.member_id, total: A.total, invoice_date: A.invoice_date }).eq('id', e5); const k = mails;
   eq('same member, same amount, same month: held back', [/^Possible repeat:.*FTG\/900/.test(await err(sendInvoice(e5, 'x'))), mails - k, (await get(e5)).sent_at], [true, 0, null]);
   eq('unless he says both are right', [await err(sendInvoice(e5, 'x', true)), mails - k], ['sent', 1]);
+  const L = ((await db().from('acc_invoices').select('*').eq('status', 'draft')).data as any[])[0].id, far = new Date(Date.now() + 9 * 864e5).toISOString().slice(0, 10), h = mails;
+  await db().from('acc_invoices').update({ status: 'approved', number: 'FTG/950/26-27', seq: 950, sent_at: null, invoice_date: far }).eq('id', L);
+  eq('dated later: waits', [/^Dated later: FTG\/950/.test(await err(sendInvoice(L, 'x'))), mails - h, (await get(L)).status, (await get(L)).sent_at], [true, 0, 'approved', null]);
+  await db().from('acc_invoices').update({ invoice_date: new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10) }).eq('id', L);
+  eq('goes on its day', [await err(sendInvoice(L, 'x')), mails - h], ['sent', 1]);
   console.log(fail ? `${fail} failed` : 'all sending tests passed'); process.exit(fail ? 1 : 0);
 })();
