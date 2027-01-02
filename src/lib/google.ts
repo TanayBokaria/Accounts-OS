@@ -62,6 +62,9 @@ export type Mail = {
 };
 
 /** Sends through the Gmail API as `from`. The mail appears in that mailbox's Sent folder. */
+/** Gmail never gave a clear answer, so the mail may have gone out. Never send it again without checking the Sent folder. */
+export class MailUnsure extends Error {}
+
 export async function sendMail(m: Mail): Promise<{ id: string; threadId: string }> {
   const token = await accessTokenFor(m.from);
   const boundary = 'aos_' + Math.random().toString(36).slice(2);
@@ -80,11 +83,14 @@ export async function sendMail(m: Mail): Promise<{ id: string; threadId: string 
   }
   body += `--${boundary}--`;
   const raw = Buffer.from(head + '\r\n\r\n' + body).toString('base64url');
-  const r = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
+  const ask = () => fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
     method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
     body: JSON.stringify(m.threadId ? { raw, threadId: m.threadId } : { raw }),
   });
-  const j = await r.json();
+  let r: Response, j: { id: string; threadId: string; error?: { message?: string } };
+  try { r = await ask(); } catch { throw new MailUnsure('Gmail did not answer'); }
+  if (r.status >= 500) throw new MailUnsure(`Gmail had a fault (${r.status})`);
+  try { j = await r.json(); } catch { throw new MailUnsure('Gmail’s answer was cut off'); }
   if (r.status === 401) forgetToken(m.from);   // token withdrawn: the next try asks Google again
   if (!r.ok) throw new Error('Gmail send failed: ' + (j.error?.message || r.status));
   return { id: j.id, threadId: j.threadId };

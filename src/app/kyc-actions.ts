@@ -61,6 +61,9 @@ export async function kycEmailAction(memberId: string, to: string, subject: stri
     if (!list.length || list.some(e => !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e))) throw new Error('Check the email address');
     if (!subject.trim() || !body.trim() || /[\r\n]/.test(subject)) throw new Error('Subject and message are needed');
     const { getEntity } = await import('@/lib/invoices'), { sendMail } = await import('@/lib/google'), e = await getEntity();
+    // Not the same mail twice: one document email to a member a day.
+    const before = must(await db().from('acc_audit_log').select('at').eq('object_type', 'member').eq('object_id', memberId).eq('action', 'docs.email').gte('at', new Date(Date.now() - 24 * 3600e3).toISOString()).limit(1), 'earlier emails') as { at: string }[];
+    if (before.length) throw new Error(`This member was already emailed about documents at ${new Date(before[0].at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' })}. Nothing was sent. Wait a day before the next one`);
     const sent = await sendMail({ from: e.sender_email!, fromName: 'FTG Accounts', to: list, cc: e.always_cc, subject: subject.trim(), text: body, attachments: [] });
     await audit(u.email, 'docs.email', 'member', memberId, { to: list, subject, body, gmail: sent.id });
     return done(memberId);

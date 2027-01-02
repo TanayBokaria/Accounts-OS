@@ -26,7 +26,7 @@ export default async function RunPage({ params }: { params: Promise<{ period: st
     order: r.number ? `0${String(r.seq).padStart(6, '0')}` : `1${r.acc_members?.created_at || r.created_at}`,
     tax_type: r.tax_type, taxable: Number(r.taxable), total: Number(r.total), flags: [...(adv.has(r.id) ? [{ level: 'info' as const, text: `Paid in advance: ₹${inr(adv.get(r.id).amount)} on ${dmy(adv.get(r.id).paid_on)}${adv.get(r.id).tds ? ', less TDS' : ''}. The email will say so` }] : []), ...(r.flags || [])], email_to: r.email_to, tds: !!r.acc_members?.deducts_tds,
     lines: (r.acc_invoice_lines || []).sort((a, b) => a.sl - b.sl).map(l => ({ ...l, rate: l.rate == null ? null : Number(l.rate), qty: l.qty == null ? null : Number(l.qty), amount: Number(l.amount) })),
-    run: r.run_id === run?.id, revised: !!r.gmail_thread_id && r.status === 'approved',
+    run: r.run_id === run?.id, revised: !!r.gmail_thread_id && r.status === 'approved', held: r.status === 'approved' && !!r.sent_at,
   })).sort((a, b) => a.order.localeCompare(b.order));
 
   return (

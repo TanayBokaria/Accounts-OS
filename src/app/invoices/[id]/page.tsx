@@ -51,13 +51,13 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
         <div>
           {inv.flags.length > 0 && <div className="card">{inv.flags.map((f, i) => <span key={i} className={`flag ${f.level}`}>{f.text}</span>)}</div>}
           <InvoiceActions
-            inv={{ id: inv.id, status: inv.status, number: inv.number, total: inv.total, taxable: inv.taxable, lines: inv.lines || [], date: inv.invoice_date, emailTo: inv.email_to.join(', '), emailCc: inv.email_cc.join(', '), memberId: inv.member_id, fromRun: !!inv.run_id, period: inv.period_label }}
+            inv={{ id: inv.id, status: inv.status, number: inv.number, total: inv.total, taxable: inv.taxable, lines: inv.lines || [], date: inv.invoice_date, emailTo: inv.email_to.join(', '), emailCc: inv.email_cc.join(', '), memberId: inv.member_id, fromRun: !!inv.run_id, period: inv.period_label, takenAt: inv.status === 'approved' ? inv.sent_at : null }}
             canWrite={u.role !== 'viewer'} canRevise={canRevise} reviseBy={dmy(reviseDeadline(inv.invoice_date))} inTally={!!tally?.voucher} returnDue={!!tally?.returnDue} paid={inv.paid_amount} last={last} />
 
           <div className="card">
             <h2 style={{ marginTop: 0 }}>Email</h2>
             <div className="small">To: {inv.email_to.join(', ') || '—'}<br />Cc: {inv.email_cc.join(', ') || '—'}</div>
-            {inv.sent_at && <div className="small muted" style={{ marginTop: 6 }}>Sent {new Date(inv.sent_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} by {inv.sent_by}</div>}
+            {inv.sent_at && inv.status !== 'approved' && <div className="small muted" style={{ marginTop: 6 }}>Sent {new Date(inv.sent_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} by {inv.sent_by}</div>}
           </div>
 
           <div className="card">

@@ -5,10 +5,10 @@ import DeleteInvoice from './delete-invoice';
 import type { Line } from '@/lib/billing';
 import { inr, todayIST } from '@/lib/money';
 import LineEditor from '@/app/line-editor';
-import { approveAction, cancelAction, creditNoteAction, editLinesAction, paymentAction, rebuildAction, reviseAction, sendAction, sentByHandAction, skipDraftAction } from '@/app/actions';
+import { allowResendAction, approveAction, cancelAction, creditNoteAction, editLinesAction, paymentAction, rebuildAction, reviseAction, sendAction, sentByHandAction, skipDraftAction } from '@/app/actions';
 
 type Props = {
-  inv: { id: string; status: 'draft' | 'approved' | 'sent' | 'cancelled'; number: string | null; total: number; taxable: number; lines: Line[]; date: string; emailTo: string; emailCc: string; memberId: string | null; fromRun: boolean; period: string };
+  inv: { id: string; status: 'draft' | 'approved' | 'sent' | 'cancelled'; number: string | null; total: number; taxable: number; lines: Line[]; date: string; emailTo: string; emailCc: string; memberId: string | null; fromRun: boolean; period: string; takenAt: string | null };
   canWrite: boolean; canRevise: boolean; reviseBy: string; inTally: boolean; returnDue: boolean; paid: number; last: boolean;
 };
 
@@ -33,6 +33,12 @@ export default function InvoiceActions({ inv, canWrite, canRevise, reviseBy, inT
     if (r.ok) { after?.(); router.refresh(); }
   });
 
+  // A possible repeat is held back once; he can still send it after reading which invoice it repeats.
+  const send = async () => {
+    const r = await sendAction(inv.id);
+    if (!r.ok && /^Possible repeat:/.test(r.error) && confirm(`${r.error.split(' Nothing was emailed')[0]}\n\nSend ${inv.number} as well?`)) return sendAction(inv.id, true);
+    return r;
+  };
   const taxable = lines.reduce((s, l) => s + Number(l.amount || 0), 0);
   if (!canWrite) return null;
   const editable = inv.status === 'draft' || inv.status === 'approved';
@@ -40,9 +46,13 @@ export default function InvoiceActions({ inv, canWrite, canRevise, reviseBy, inT
   return (
     <div className="card" data-unsaved={String(JSON.stringify(lines) !== JSON.stringify(inv.lines) || !!reason || !!cnAmt || !!pay.amount)}>
       {msg && <div className={msg.ok ? 'ok' : 'err'}>{msg.text}</div>}
+      {inv.status === 'approved' && inv.takenAt && (
+        <div className="err small"><b>{inv.number} may already have been emailed</b> (started {new Date(inv.takenAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' })}, no clear answer yet). It will not be sent again by itself. Look in the Sent folder of the accounts mailbox:
+          <br />If it is there, press <b>I sent it myself</b>. If it is not there, <button className="btn sm" disabled={busy} onClick={() => confirm(`Is ${inv.number} really not in the Sent folder? Sending it again would give the client the same mail twice.`) && run(() => allowResendAction(inv.id))}>allow sending again</button></div>
+      )}
       <div className="row" style={{ marginBottom: mode ? 12 : 0 }}>
         {inv.status === 'draft' && <button className="btn primary" disabled={busy} onClick={() => run(() => approveAction([inv.id]))}>Approve (gives it a number)</button>}
-        {inv.status === 'approved' && <button className="btn gold" disabled={busy} onClick={() => confirm(`Email ${inv.number} now?`) && run(() => sendAction(inv.id))}>Send now</button>}
+        {inv.status === 'approved' && !inv.takenAt && <button className="btn gold" disabled={busy} onClick={() => confirm(`Email ${inv.number} now?`) && run(send)}>Send now</button>}
         {inv.status === 'approved' && <button className="btn" disabled={busy} onClick={() => confirm(`Did you already email ${inv.number} yourself? This marks it as sent. Nothing is emailed.`) && run(() => sentByHandAction(inv.id))}>I sent it myself</button>}
         {editable && <button className="btn" disabled={busy} onClick={() => setMode(mode === 'edit' ? null : 'edit')}>Edit</button>}
         {inv.status === 'draft' && inv.fromRun && <button className="btn" disabled={busy} onClick={() => run(() => rebuildAction(inv.id), () => location.reload())} title="Use the member's current details and rates">Rebuild from member</button>}

@@ -28,9 +28,15 @@ export async function sentByHandAction(id: string): Promise<Result> {
   return wrap(async () => { const r = await inv.markSentByHand(id, u.email); return `${r.number} marked as sent`; });
 }
 
-export async function sendAction(id: string): Promise<Result> {
+/** The mail did not go (he checked the Sent folder): allow sending it again. */
+export async function allowResendAction(id: string): Promise<Result> {
   const u = await requireUser(true);
-  return wrap(async () => { const r = await inv.sendInvoice(id, u.email); return `${r.number} sent`; });
+  return wrap(async () => `${await inv.allowResend(id, u.email)} can be sent again`);
+}
+
+export async function sendAction(id: string, evenIfRepeated = false): Promise<Result> {
+  const u = await requireUser(true);
+  return wrap(async () => { const r = await inv.sendInvoice(id, u.email, evenIfRepeated === true); return `${r.number} sent`; });
 }
 
 export async function editLinesAction(id: string, lines: Line[], o: { saveRate: boolean; date?: string; emailTo?: string; emailCc?: string }): Promise<Result> {

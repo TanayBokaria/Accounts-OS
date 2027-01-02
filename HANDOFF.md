@@ -2,7 +2,7 @@
 
 Keep this file current. Anyone (person or Claude session) picking up the work starts here, then reads `CLAUDE.md` for the rules.
 
-_Last updated: 31 Dec 2026_
+_Last updated: 2 Jan 2027_
 
 ## What this is
 Find The Gap (Antispot coworking) billing tool, the first module of Accounts OS. It replaces Dinesh's AutoCrat mail-merge and the invoices he types by hand. Dinesh approves every invoice before it goes out (Tanay's rule).
@@ -70,6 +70,10 @@ Done today by Dinesh: FTG/346 deleted here and in Tally (12:32), D Earth's rate 
 3. More Accounts OS modules (Tuk Tuk, Old Union Farm, portfolio): add an `acc_entities` row each; the billing code is already per-entity.
 
 ## Log
+- **2 Jan 2027: "Send all" on the Invoices page, and no email sent twice (Tanay asked for both). Put live 2 Jan, afternoon, before the January invoices went out: that day's build.** No migration.
+  - Dinesh looked for the button on Invoices; it was only on the month page (`/runs/…`). `send-all.tsx` now shows one card per month: sends every approved invoice one by one, drafts only link to where they are approved.
+  - Rule in CLAUDE.md, "Never email a member twice". `MailUnsure` in `google.ts` = Gmail gave no clear answer (no reply, 5xx). `reviseSent` clears `sent_at`, so a revision can go out.
+  - Tests: `scripts/test-send.ts`; `test-advance-flow.ts` and `test-post.ts` re-run: all pass.
 - **31 Dec, 11:50: paid in advance. Put live 31 Dec, late morning, at Tanay's request (second build that day).** `src/lib/advance.ts`. A receipt for exactly the unsent invoice's amount (in full or less TDS), from a member who owes nothing sent, is shown as an advance on Dues, the month page and the invoice. The invoice email adds "We have received your payment of ₹… on …", and the receipt is matched after sending even when it came up to 62 days early. Set aside on Dues stops all of it. No database change.
   - Live data: only 88 Academics (₹28,080 on 30 Dec, January ₹30,680 less ₹2,600 TDS).
   - Tests: `scripts/test-advance.ts`; `scripts/test-advance-flow.ts` (needs the stand-in `server8.mjs`). `test-post.ts` re-run in full: all pass.

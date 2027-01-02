@@ -3,7 +3,7 @@ import 'server-only';
 import { allRows, audit, db, must } from './db';
 import { buildDraft, BillingItem, Entity, Line, Member, PriorInvoice, totalsFor } from './billing';
 import { renderPdf } from './pdf';
-import { sendMail } from './google';
+import { MailUnsure, sendMail } from './google';
 import { addDays, dmy, firstOfMonth, fyOf, invoiceNumber, creditNoteNumber, monthLabel, amountInWords, computeTax, monthEnd } from './money';
 
 import { findAdvances, withAdvance, type Advance, type AdvInv, type AdvPay } from './advance';
@@ -182,13 +182,58 @@ export async function advancesFor(entityId: string): Promise<Map<string, Advance
   return new Map(findAdvances(pays.map(p => ({ ...p, amount: Number(p.amount) })), inv.map(i => ({ ...i, taxable: Number(i.taxable), total: Number(i.total), paid_amount: Number(i.paid_amount) })), deducts).map(a => [a.invoice, a]));
 }
 
-/** Email one approved invoice from the accounts mailbox. A revised invoice goes as a reply in the same thread. */
-export async function sendInvoice(id: string, actor: string) {
+/** The same member already has a sent invoice this month that looks like this one: same total, or both for the membership. */
+async function looksRepeated(inv: Invoice): Promise<string | null> {
+  const q = db().from('acc_invoices').select('number,total,acc_invoice_lines(description)').eq('entity_id', inv.entity_id).eq('status', 'sent').neq('id', inv.id)
+    .gte('invoice_date', firstOfMonth(inv.invoice_date)).lte('invoice_date', monthEnd(inv.invoice_date));
+  const others = must(await (inv.member_id ? q.eq('member_id', inv.member_id) : q.eq('bill_to->>name', inv.bill_to.name)), 'already sent') as unknown as { number: string; total: number; acc_invoice_lines: { description: string }[] | null }[];
+  const rent = (l: { description: string }[] | null | undefined) => (l || []).some(x => /membership/i.test(x.description));
+  return others.find(o => Math.abs(Number(o.total) - inv.total) < 1 || (rent(o.acc_invoice_lines) && rent(inv.lines)))?.number || null;
+}
+
+/** Email one approved invoice from the accounts mailbox. A revised invoice goes as a reply in the same thread.
+ *  Never twice: it is taken (sent_at is set while still 'approved') before emailing, and given back only when the mail surely did not go. */
+export async function sendInvoice(id: string, actor: string, evenIfRepeated = false) {
   const inv = await getInvoice(id);
+  if (inv.status === 'sent') throw new Error(`${inv.number} was already sent. Nothing was emailed`);
   if (inv.status !== 'approved' || !inv.number) throw new Error(`${inv.number || 'This invoice'} is not approved`);
-  const entity = await getEntity();
+  if (inv.sent_at) throw new Error(`${inv.number} is being sent, or may already have gone. Nothing was emailed. Open it to check`);
+  if (!inv.gmail_thread_id && !evenIfRepeated) {
+    const other = await looksRepeated(inv);
+    if (other) throw new Error(`${REPEATED} ${inv.bill_to.name} was already sent ${other} this month. Nothing was emailed. If both are right, open ${inv.number} and send it from there`);
+  }
+  const mine = new Date().toISOString();
+  const got = must(await db().from('acc_invoices').update({ sent_at: mine }).eq('id', id).eq('status', 'approved').is('sent_at', null).select('id'), 'start sending') as unknown[];
+  if (!got.length) throw new Error(`${inv.number} is already being sent from another page. Nothing more was emailed`);
+  let mailed = false;
+  try { return await emailInvoice(inv, actor, () => { mailed = true; }); }
+  catch (err) {
+    if (mailed || err instanceof MailUnsure) {
+      await audit(actor, 'invoice.send_unsure', 'invoice', id, { number: inv.number, why: (err as Error).message });
+      throw new Error(`${inv.number} ${mailed ? 'was emailed, but could not be marked as sent' : 'may have been emailed: ' + (err as Error).message}. It will not be sent again by itself. Open it to check`);
+    }
+    await db().from('acc_invoices').update({ sent_at: null }).eq('id', id).eq('status', 'approved').eq('sent_at', mine);
+    throw err;
+  }
+}
+const REPEATED = 'Possible repeat:';
+export const TAKEN_MS = 3 * 60e3;
+
+/** Dinesh looked in the Sent folder and the mail is not there: let it be sent again. */
+export async function allowResend(id: string, actor: string) {
+  const inv = await getInvoice(id);
+  if (inv.status !== 'approved' || !inv.sent_at) throw new Error('Nothing to free. Reload the page');
+  if (Date.now() - new Date(inv.sent_at).getTime() < TAKEN_MS) throw new Error('It may still be going out. Wait three minutes');
+  const r = must(await db().from('acc_invoices').update({ sent_at: null }).eq('id', id).eq('status', 'approved').eq('sent_at', inv.sent_at).select('id'), 'free') as unknown[];
+  if (!r.length) throw new Error('This invoice changed meanwhile. Reload the page');
+  await audit(actor, 'invoice.send_freed', 'invoice', id, { number: inv.number });
+  return inv.number;
+}
+
+async function emailInvoice(inv: Invoice, actor: string, mailed: () => void) {
+  const id = inv.id, entity = await getEntity();
   const pdf = await pdfFor(inv, entity);
-  const path = `${entity.code}/${inv.fy}/${fileName(inv.number)}`.replace('.pdf', `_${Date.now()}.pdf`);
+  const path = `${entity.code}/${inv.fy}/${fileName(inv.number!)}`.replace('.pdf', `_${Date.now()}.pdf`);
   must(await db().storage.from('acc-invoices').upload(path, pdf, { contentType: 'application/pdf', upsert: false }), 'store pdf');
 
   const revised = !!inv.gmail_thread_id;
@@ -201,9 +246,10 @@ export async function sendInvoice(id: string, actor: string) {
     : paid ? withAdvance(body, paid) : body;
   const sent = await sendMail({
     from: entity.sender_email!, fromName: 'FTG Accounts', to: inv.email_to, cc: inv.email_cc, subject, text,
-    attachments: [{ filename: fileName(inv.number), content: pdf, type: 'application/pdf' }],
+    attachments: [{ filename: fileName(inv.number!), content: pdf, type: 'application/pdf' }],
     threadId: inv.gmail_thread_id,
   });
+  mailed();
   must(await db().from('acc_invoices').update({ status: 'sent', sent_by: actor, sent_at: new Date().toISOString(), pdf_path: path, gmail_message_id: sent.id, gmail_thread_id: sent.threadId }).eq('id', id), 'mark sent');
   await audit(actor, revised ? 'invoice.resend_revised' : 'invoice.send', 'invoice', id, { number: inv.number, to: inv.email_to, cc: inv.email_cc, gmail: sent.id, ...(paid ? { said_paid: paid.amount } : {}) });
   return { number: inv.number };
@@ -231,7 +277,7 @@ export async function reviseSent(id: string, lines: Line[], reason: string, acto
   const today = new Date().toISOString().slice(0, 10);
   if (today > reviseDeadline(inv.invoice_date)) throw new Error('GSTR-1 for this month is already filed — issue a credit note instead');
   if (!reason.trim()) throw new Error('Give a reason for the revision');
-  must(await db().from('acc_invoices').update({ status: 'approved', notes: reason.trim() }).eq('id', id), 'reopen');
+  must(await db().from('acc_invoices').update({ status: 'approved', notes: reason.trim(), sent_at: null }).eq('id', id), 'reopen');
   await editLines(id, lines, actor);
   await audit(actor, 'invoice.revise', 'invoice', id, { reason, before_total: inv.total });
 }
@@ -253,6 +299,10 @@ export async function createCreditNote(invoiceId: string, taxableAmount: number,
   const inv = await getInvoice(invoiceId);
   if (inv.status !== 'sent') throw new Error('Credit notes are only for sent invoices');
   if (!(taxableAmount > 0) || taxableAmount > inv.taxable) throw new Error('Amount must be more than 0 and not more than the invoice taxable value');
+  const had = must(await db().from('acc_credit_notes').select('number,taxable').eq('invoice_id', invoiceId), 'credit notes') as { number: string; taxable: number }[];
+  const same = had.find(c => Math.abs(Number(c.taxable) - taxableAmount) < 0.5);
+  if (same) throw new Error(`${same.number} already credits this amount against ${inv.number}. Nothing was made or emailed`);
+  if (had.reduce((s, c) => s + Number(c.taxable), 0) + taxableAmount > inv.taxable + 0.5) throw new Error('Together with the credit notes already made, this is more than the invoice');
   const entity = await getEntity();
   const date = new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);
   const fy = fyOf(date);

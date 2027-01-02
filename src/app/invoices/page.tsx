@@ -1,10 +1,11 @@
 import { requireUser } from '@/lib/auth';
 import { db, must } from '@/lib/db';
 import { getEntity, Invoice, paymentState } from '@/lib/invoices';
-import { dmy, inr } from '@/lib/money';
+import { dmy, firstOfMonth, inr, monthEnd, monthLabel, todayIST } from '@/lib/money';
 import { salesToPost } from '@/lib/tallydocs';
 import NotOpen from '@/app/not-open';
 import PostSales from './post-sales';
+import SendAll from './send-all';
 import { salesVsRegister } from '@/lib/tallyagent';
 
 export const dynamic = 'force-dynamic';
@@ -24,11 +25,20 @@ export default async function Invoices({ searchParams }: { searchParams: Promise
   const tally = await salesVsRegister('FTG').catch(() => null);
   const deleted = ((await db().from('acc_deleted_invoices').select('id,number,reason,deleted_by,deleted_at,name:snapshot->bill_to->>name,total:snapshot->>total').eq('entity_id', entity.id).order('deleted_at', { ascending: false }).limit(20)).data || []) as unknown as { id: string; number: string; reason: string; deleted_by: string; deleted_at: string; name: string; total: string }[];
   const sales = await salesToPost('FTG').catch(() => null);
+  const open = must(await db().from('acc_invoices').select('id,number,seq,status,invoice_date,bill_to,total,sent_at').eq('entity_id', entity.id).in('status', ['draft', 'approved']).order('seq', { nullsFirst: false }).limit(500), 'to send') as Invoice[];
+  const conn = must(await db().from('acc_mail_connections').select('email').eq('email', entity.sender_email || '').maybeSingle(), 'mail');
+  const thisMonth = firstOfMonth(todayIST());
+  const goneNow = (await db().from('acc_invoices').select('id', { count: 'exact', head: true }).eq('entity_id', entity.id).eq('status', 'sent').gte('invoice_date', thisMonth).lte('invoice_date', monthEnd(thisMonth))).count || 0;
+  const months = [...new Set([...(goneNow ? [thisMonth] : []), ...open.map(i => firstOfMonth(i.invoice_date))])].sort().map(m => {
+    const of = open.filter(i => firstOfMonth(i.invoice_date) === m);
+    return { period: m, label: monthLabel(m), gone: m === thisMonth ? goneNow : 0, drafts: of.filter(i => i.status === 'draft').length, unsure: of.filter(i => i.status === 'approved' && i.sent_at).map(i => ({ id: i.id, number: i.number!, name: i.bill_to.name })), ready: of.filter(i => i.status === 'approved' && !i.sent_at).map(i => ({ id: i.id, number: i.number!, name: i.bill_to.name, total: Number(i.total), date: i.invoice_date })) };
+  });
 
   return (
     <>
       <div className="row"><h1>Invoice register</h1><div className="spacer" /><a className="btn" href="/invoices/new">+ One-off invoice</a></div>
       <p className="sub">Every invoice made here. Cancelled ones stay, struck through. Only the last one can be deleted.</p>
+      {u.role !== 'viewer' && months.map(m => <SendAll key={m.period} {...m} today={todayIST()} canSend={!!conn} />)}
       {sales?.on && sales.lines.length > 0 && <NotOpen company={(entity as { tally_company?: string | null }).tally_company} />}
       {sales?.on && sales.lines.length > 0 && <PostSales one={sales.one} canWrite={u.role !== 'viewer'} lines={sales.lines} />}
       {tally && <TallyCheck t={tally} />}

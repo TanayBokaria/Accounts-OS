@@ -26,6 +26,6 @@ const one = async (t: string, id: string) => (await db().from(t).select('*').eq(
   await syncBankSheet(e, 'x'); const q = await one('acc_payments', 'adv'); eq('matched by itself, 20 days early', [q.invoice_id === id, Number(q.tds), q.matched_by], [true, 2800, 'auto']);
   await syncBankSheet(e, 'x'); eq('a second sync changes nothing', (await one('acc_payments', 'adv')).invoice_id === id, true);
   const o = other.find(i => i.status === 'approved' && i.member_id !== p.member_id); await sendInvoice(o.id, 'x'); eq('everyone else: the usual email', [/received your payment/.test(mails[1]), mails[1].startsWith('Dear Sir/Madam,\n\nPlease find the attached invoice')], [false, true]);
-  await db().from('acc_invoices').update({ status: 'approved' }).eq('id', id); await sendInvoice(id, 'x'); eq('revised invoice: no payment line', /received your payment/.test(mails[2]), false);
+  await db().from('acc_invoices').update({ status: 'approved', sent_at: null }).eq('id', id); await sendInvoice(id, 'x'); eq('revised invoice: no payment line', /received your payment/.test(mails[2]), false);
   console.log(fail ? `${fail} failed` : 'all advance flow tests passed'); process.exit(fail ? 1 : 0);
 })();

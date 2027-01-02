@@ -8,7 +8,7 @@ import type { Line } from '@/lib/billing';
 type Row = {
   id: string; number: string | null; status: 'draft' | 'approved' | 'sent' | 'cancelled'; name: string; short: string | null;
   tax_type: 'intra' | 'inter'; taxable: number; total: number; flags: { level: 'warn' | 'info'; text: string }[];
-  email_to: string[]; tds: boolean; lines: Line[]; run: boolean; revised: boolean;
+  email_to: string[]; tds: boolean; lines: Line[]; run: boolean; revised: boolean; held: boolean;
 };
 
 export default function RunBoard({ rows, canWrite, canSend }: { rows: Row[]; canWrite: boolean; canSend: boolean }) {
@@ -19,7 +19,7 @@ export default function RunBoard({ rows, canWrite, canSend }: { rows: Row[]; can
   const [filter, setFilter] = useState<'all' | 'draft' | 'approved' | 'sent' | 'warn'>('all');
 
   const drafts = rows.filter(r => r.status === 'draft');
-  const approved = rows.filter(r => r.status === 'approved');
+  const approved = rows.filter(r => r.status === 'approved' && !r.held);
   const shown = useMemo(() => rows.filter(r => filter === 'all' ? true : filter === 'warn' ? r.flags.some(f => f.level === 'warn') && r.status === 'draft' : r.status === filter), [rows, filter]);
   const sum = (l: Row[]) => l.filter(r => r.status !== 'cancelled').reduce((s, r) => s + r.total, 0);
   const toggle = (id: string) => setSel(s => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
@@ -79,7 +79,7 @@ export default function RunBoard({ rows, canWrite, canSend }: { rows: Row[]; can
                 <div className="muted">{r.tax_type === 'intra' ? 'CGST + SGST' : 'IGST'}{r.tds ? ' · deducts TDS' : ''}{!r.run ? ' · one-off' : ''}</div></td>
               <td className="n tax">{inr(r.taxable)}</td>
               <td className="n tot"><b>{inr(r.total)}</b></td>
-              <td className="chk" style={{ maxWidth: 260 }}>{r.flags.map((f, i) => <span key={i} className={`flag ${f.level}`}>{f.text}</span>)}</td>
+              <td className="chk" style={{ maxWidth: 260 }}>{r.held && <span className="flag warn">May already have been emailed. Held back: open it to check</span>}{r.flags.map((f, i) => <span key={i} className={`flag ${f.level}`}>{f.text}</span>)}</td>
               <td className="row act" style={{ flexWrap: 'nowrap' }}>
                 <a className="btn sm" href={`/invoices/${r.id}`}>{r.status === 'draft' ? 'Check / edit' : 'Open'}</a>
                 {r.status === 'draft' && canWrite && <button className="btn sm danger" disabled={busy} onClick={() => start(async () => {
